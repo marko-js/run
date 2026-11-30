@@ -1,0 +1,13 @@
+<!-- use tags -->
+static interface Item {
+  title: string;
+}
+static const later = () =>
+  new Promise<Item>((resolve) => {
+    (globalThis as any).resolveStream = resolve;
+  });
+
+<h1>Stream</h1>
+<await|item|=later()>
+  <p>${item.title.length}</p>
+</await>

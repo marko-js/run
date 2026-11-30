@@ -18,6 +18,10 @@ process
   .send("ready");
 
 async function start(entry, config) {
+  // Maps stacks to the source of the modules Vite runs, as Vite's own module
+  // runners do; `ssrLoadModule` leaves this off.
+  process.setSourceMapsEnabled(true);
+
   if (config.plugins?.length) {
     const resolvedConfig = await resolveConfig(
       {
@@ -60,8 +64,6 @@ async function start(entry, config) {
   await loader.listen(port);
 
   loader.ssrLoadModule(entry).catch((err) => {
-    loader.ssrFixStacktrace(err);
-
     console.error(err);
 
     const devGlobal = getDevGlobal();

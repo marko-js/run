@@ -41,6 +41,10 @@ export async function createViteDevServer(
   config?: InlineConfig,
   useMiddleware?: (devServer: ViteDevServer) => void,
 ): Promise<ViteDevServer> {
+  // Maps stacks to the source of the modules Vite runs, as Vite's own module
+  // runners do; `ssrLoadModule` leaves this off.
+  process.setSourceMapsEnabled(true);
+
   let registered: ViteDevServer | undefined;
   const finalConfig = {
     ...config,
