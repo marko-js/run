@@ -959,7 +959,9 @@ export type ContextForFile<
             Simplify<
               Route<
                 AppPaths[Path]["verbs"][V]["def"],
-                GetUpstreamData<F, Path, V>
+                F["type"] extends "template"
+                  ? TemplateData<F, Path, V, Verb>
+                  : GetUpstreamData<F, Path, V>
               >
             >
           >
@@ -968,6 +970,32 @@ export type ContextForFile<
     Context
   >;
 }>;
+/**
+ * The data a template renders with for verb `V`. With no middleware on the
+ * route or handler for `V`, the keys only other verbs pass are never set.
+ */
+type TemplateData<
+  F extends File,
+  Path extends PathsForFile<F>,
+  V extends HttpVerb,
+  Verb extends HttpVerbOrAll,
+> = [
+  AppPaths[Path]["files"]["middleware"],
+  V & Keys<AppPaths[Path]["files"]["handler"]["exports"]>,
+] extends [[], never]
+  ? [
+      UntypedData<
+        Union<{
+          [
+            OtherVerb in VerbsForPath<Path, Verb>
+          ]: keyof AppPaths[Path]["verbs"][OtherVerb]["data"];
+        }>
+      >,
+    ]
+  : GetUpstreamData<F, Path, V>;
+type UntypedData<MissingKey extends PropertyKey> = [MissingKey] extends [never]
+  ? Record<string, unknown>
+  : Record<string, unknown> & { [K in MissingKey]?: never };
 export type AppPaths = App extends {
   paths: infer Paths;
 }

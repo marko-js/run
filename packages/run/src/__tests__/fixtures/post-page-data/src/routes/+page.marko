@@ -1,0 +1,9 @@
+<div#app>
+  <if($global.data.error)>
+    <p>${$global.data.error}</p>
+  </if>
+  <form method="post">
+    <input name="name" value=$global.data.values?.name>
+    <button>Submit</button>
+  </form>
+</div>

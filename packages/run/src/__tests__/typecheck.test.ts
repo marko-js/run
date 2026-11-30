@@ -82,20 +82,31 @@ describe("test sources type-check", () => {
   // `Run.href` with options in their own return value.
   it("should type-check the href-search-options fixture", function () {
     this.timeout(120000);
-    const result = tsc(
-      path.join(__dirname, "fixtures", "href-search-options"),
-      "tsconfig.json",
-    );
-    // Package sources report known TS2344 errors against a concrete app
-    // (see agent-feedback/bugs.md), so only fixture files count.
-    const fixtureErrors = result.stdout
-      .split("\n")
-      .filter((line) => /^(src|\.marko-run)\/.*error TS/.test(line));
+    assertFixtureTypeChecks("href-search-options");
+  });
 
-    assert.ok(!result.error, String(result.error));
-    assert.deepEqual(fixtureErrors, []);
+  // Guards the types of data only POST passes to a page, including when GET's
+  // own data is already typed or can't be known.
+  it("should type-check the post-page-data fixture", function () {
+    this.timeout(120000);
+    assertFixtureTypeChecks("post-page-data");
   });
 });
+
+function assertFixtureTypeChecks(fixture: string) {
+  const result = tsc(
+    path.join(__dirname, "fixtures", fixture),
+    "tsconfig.json",
+  );
+  // Package sources report known TS2344 errors against a concrete app
+  // (see agent-feedback/bugs.md), so only fixture files count.
+  const fixtureErrors = result.stdout
+    .split("\n")
+    .filter((line) => /^(src|\.marko-run)\/.*error TS/.test(line));
+
+  assert.ok(!result.error, String(result.error));
+  assert.deepEqual(fixtureErrors, []);
+}
 
 function tsc(cwd: string, project: string) {
   return spawnSync(
