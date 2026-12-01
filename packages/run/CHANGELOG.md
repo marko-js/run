@@ -1,5 +1,13 @@
 # @marko/run
 
+## 0.11.20
+
+### Patch Changes
+
+- b77bfaa: Keep a HEAD request from crashing the server when a promise passed to the page rejects, since HEAD skips the render that would handle it.
+- cfdc215: `Run.href` now repeats the key for an array search value (`tag: ["a", "b"]` becomes `tag=a&tag=b`), matching how `ctx.search` parses it.
+- 8f647d6: Enable the dev sourcemaps of stylesheets with `dev.sourcemap.css` on Vite 8.4 and later, which no longer warns that `css.devSourcemap` is deprecated, and keep a `dev.sourcemap` that the project sets.
+
 ## 0.11.19
 
 ### Patch Changes
