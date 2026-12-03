@@ -1179,18 +1179,23 @@ export interface RuntimeModule {
   ): ReturnType<Invoke<TPlatform>>;
 }
 /**
- * The API a route's template is written in: a class API template has its
- * `Component`. An untyped one takes the installed runtime's.
+ * The API a route's template is written in. A Tags API runtime has no other,
+ * so its templates are not read: a layout's template can be typed from the
+ * `Input` this decides. A Class API runtime has both: the language tools
+ * export a template's `"~api"`, else a class API one has its `Component`,
+ * and an untyped one takes the runtime's.
  */
-type TemplateAPI<T> = T extends { "~api": infer API }
-  ? API
-  : T extends { default: infer Template }
-    ? 0 extends 1 & Template
-      ? RuntimeAPI
-      : Template extends { Component: any }
-        ? "class"
-        : "tags"
-    : RuntimeAPI;
+type TemplateAPI<T> = RuntimeAPI extends "tags"
+  ? "tags"
+  : T extends { "~api": infer API }
+    ? API
+    : T extends { default: infer Template }
+      ? 0 extends 1 & Template
+        ? RuntimeAPI
+        : Template extends { Component: any }
+          ? "class"
+          : "tags"
+      : RuntimeAPI;
 type RuntimeAPI = keyof Exclude<
   Marko.Renderable,
   Marko.Template<any, any> | Marko.Body<any, any> | string
