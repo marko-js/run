@@ -35,6 +35,9 @@ describe("patch router", () => {
   let current: (() => void) | undefined;
   // Each `patch()` call's `replay`.
   let replays: (1 | undefined)[];
+  // Whether each `patch()` call found the patch before it already aborted.
+  let replacedAborted: boolean[];
+  let lastSignal: AbortSignal | undefined;
 
   const encoder = new TextEncoder();
   const markers = { "content-type": "text/javascript;charset=UTF-8" };
@@ -92,6 +95,8 @@ describe("patch router", () => {
     onPatch?.();
     // Marko only reads whether it is a replay.
     replays.push(replay ? 1 : undefined);
+    replacedAborted.push(!!lastSignal?.aborted);
+    lastSignal = signal;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     // The signal, a failure or the next `patch()` stops the response at once,
     // with no callbacks.
@@ -325,6 +330,8 @@ describe("patch router", () => {
     bodies = [];
     responses = [];
     replays = [];
+    replacedAborted = [];
+    lastSignal = undefined;
     applied = [];
     applyResult = true;
     calls = [];
@@ -1292,6 +1299,30 @@ describe("patch router", () => {
     assert.equal(requests.length, 2);
     assert.deepEqual(calls, []);
     assert.equal(entries.length, 1);
+    // Each patch ends with no page, so marko ends what it claimed.
+    assert.deepEqual(
+      signals.map((signal) => signal!.aborted),
+      [true, true],
+    );
+  });
+
+  it("starts a navigation's patch before stopping the one it replaces", async () => {
+    const first = streamResponse("http://app.example/search");
+    responses.push(() => first.response);
+    responses.push(() =>
+      withUrl(patchResponse(["{b}"]), "http://app.example/cart"),
+    );
+    await click("#page");
+    await click("#self");
+    assert.deepEqual(replacedAborted, [false, false]);
+    assert.equal(signals[0]!.aborted, true);
+  });
+
+  it("stops the patch of a mutation whose fetch failed, keeping the page", async () => {
+    await submit("#post");
+    assert.equal(requests.length, 1);
+    assert.equal(signals[0]!.aborted, true);
+    assert.deepEqual(loads(), []);
   });
 
   it("goes back to the entry shown when a traversal answers 204", async () => {
@@ -1499,6 +1530,8 @@ describe("patch router", () => {
     stream.cut();
     await tick();
     assert.deepEqual(loads(), []);
+    // The page stays, so its patch ends there.
+    assert.equal(signals[0]!.aborted, true);
   });
 
   it("streams on past a cancelled prompt, and loads the document on a later cut", async () => {

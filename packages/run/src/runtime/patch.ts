@@ -111,7 +111,9 @@ let atY: number;
  * template installs it from its own scope, once. It takes a click or submit
  * only once every page handler has run and none prevented it, and starts its
  * patch in that dispatch, so marko knows the form a submit submitted and resets
- * it after the flush that brings its content; it resets no form itself.
+ * it after the flush that brings its content; it resets no form itself. Each
+ * patch ends by applying its response or by its signal's abort, and the next
+ * `patch()` starts before the navigation it replaces is aborted.
  */
 export function router(page: Patch, routePaths: RegExp) {
   if (patch) return;
@@ -272,8 +274,7 @@ function onSubmit(ev: SubmitEvent) {
 async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
   nav.h = url.hash;
   holdAnchoring(0);
-  // Stopping a navigation stops its request and its response.
-  active?.x?.abort();
+  const prev = active;
   active = nav;
   if (incomplete) return load(nav, url.href);
   const { signal } = (nav.x = new AbortController());
@@ -283,6 +284,9 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
   const replay = nav.p && kept.get(nav.p);
   // Marko's headers name the page's build and what it holds.
   const [headers, apply] = patch!(signal, replay);
+  // Stopping a navigation stops its request and its response, once the patch
+  // replacing it started: what the stopped one claimed passes on.
+  prev?.x?.abort();
   let response: Response;
   let key: number;
   // A 202 naming a location: run's answer to a redirect, which a GET follows.
@@ -319,14 +323,19 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
     }
   } catch {
     // A mutation may have run before its fetch failed, so it is never sent
-    // again and the page stays as it was; a read loads its document.
+    // again and the page stays as it was, its patch stopped; a read loads its document.
     if (!body) load(nav, url.href);
-    else if (nav === active) active = null;
+    else if (nav === active) {
+      active = null;
+      nav.x!.abort();
+    }
     return;
   }
   // A 204 or 205 keeps the page shown, as a browser does; a traversal has
   // already moved the URL, so it returns to the shown entry (a link has no `p`).
   if ((response.status | 1) === 205) {
+    // Its patch ends with no page, and nothing is left to stop.
+    nav.x!.abort();
     nav.x = null;
     const at = order.indexOf(nav.p!);
     const back = order.indexOf(entry) - at;
@@ -413,8 +422,12 @@ function load(nav: Navigation, url: string) {
   // A URL naming no fragment keeps the navigation's, as a redirect does.
   if (!/#/.test(url)) url += nav.h;
   incomplete ||= nav.c;
-  if (nav.l) holdAnchoring(0);
-  else if (nav.p) location.reload();
+  // The browser stopped the response as the page started leaving: the page
+  // stays, its patch stopped.
+  if (nav.l) {
+    holdAnchoring(0);
+    nav.x?.abort();
+  } else if (nav.p) location.reload();
   else if (nav.c) location.replace(url);
   else location.assign(url);
 }
