@@ -153,7 +153,7 @@ importers:
         version: 5.39.40
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.20
+        specifier: ^0.11.21
         version: link:../../packages/run
       '@marko/run-adapter-netlify':
         specifier: ^3.1.0
@@ -193,7 +193,7 @@ importers:
         version: 5.39.40
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.20
+        specifier: ^0.11.21
         version: link:../../packages/run
       '@marko/run-adapter-node':
         specifier: ^2.0.6
@@ -221,7 +221,7 @@ importers:
         version: 5.39.40
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.20
+        specifier: ^0.11.21
         version: link:../../packages/run
       '@marko/run-adapter-static':
         specifier: ^2.0.13
