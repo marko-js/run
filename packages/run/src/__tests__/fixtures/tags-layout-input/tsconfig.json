@@ -1,0 +1,20 @@
+{
+  "extends": "../../../../../../tsconfig.json",
+  "include": [
+    "src/**/*",
+    ".marko-run/*"
+  ],
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "incremental": false,
+    "emitDeclarationOnly": false,
+    "typeRoots": [
+      "./types"
+    ],
+    "rootDirs": [
+      ".",
+      "./typed"
+    ]
+  }
+}

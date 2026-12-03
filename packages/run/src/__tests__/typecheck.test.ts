@@ -78,23 +78,25 @@ describe("test sources type-check", () => {
     );
   });
 
-  // Guards the generated `.marko-run/routes.d.ts` against handlers that call
-  // `Run.href` with options in their own return value.
-  it("should type-check the href-search-options fixture", function () {
-    this.timeout(120000);
-    const result = tsc(
-      path.join(__dirname, "fixtures", "href-search-options"),
-      "tsconfig.json",
-    );
-    // Package sources report known TS2344 errors against a concrete app
-    // (see agent-feedback/bugs.md), so only fixture files count.
-    const fixtureErrors = result.stdout
-      .split("\n")
-      .filter((line) => /^(src|\.marko-run)\/.*error TS/.test(line));
+  // Each fixture type-checks its own files against the generated
+  // `.marko-run/routes.d.ts`.
+  for (const fixture of ["href-search-options", "tags-layout-input"]) {
+    it(`should type-check the ${fixture} fixture`, function () {
+      this.timeout(120000);
+      const result = tsc(
+        path.join(__dirname, "fixtures", fixture),
+        "tsconfig.json",
+      );
+      // Package sources report known TS2344 errors against a concrete app
+      // (see agent-feedback/bugs.md), so only fixture files count.
+      const fixtureErrors = result.stdout
+        .split("\n")
+        .filter((line) => /^(src|typed|\.marko-run)\/.*error TS/.test(line));
 
-    assert.ok(!result.error, String(result.error));
-    assert.deepEqual(fixtureErrors, []);
-  });
+      assert.ok(!result.error, String(result.error));
+      assert.deepEqual(fixtureErrors, []);
+    });
+  }
 });
 
 function tsc(cwd: string, project: string) {
