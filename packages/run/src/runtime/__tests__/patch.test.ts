@@ -22,6 +22,11 @@ describe("patch router", () => {
   let onApply: ((frame: string) => void) | undefined;
   // Runs as the router calls `patch()`, where marko reads the event under way.
   let onPatch: (() => void) | undefined;
+  // Marko's `routeActs`, which the router calls once as it installs.
+  let actsInstalled: number;
+  const routeActs = () => {
+    actsInstalled++;
+  };
   let held: Promise<unknown> | undefined;
   // A frame that waits on its own, as one waiting for lazy modules does.
   let heldFrames: Record<string, Promise<unknown>>;
@@ -348,6 +353,7 @@ describe("patch router", () => {
     maxScroll = Infinity;
     onApply = undefined;
     onPatch = undefined;
+    actsInstalled = 0;
     held = undefined;
     heldFrames = {};
     g.scrollTo = (x: number, y: number) => {
@@ -436,6 +442,7 @@ describe("patch router", () => {
     router(
       patch,
       /^(?:\/signout|\/files\/[^/]+|\/ping|(\/|\/blog\/|\/cart|\/search|\/item\/[^/]+|\/docs))$/,
+      routeActs,
     );
   });
 
@@ -487,7 +494,7 @@ describe("patch router", () => {
 
   it("requests and lands on a page's patch under the app's base", async () => {
     ({ router } = await import(`../patch.ts?${Math.random()}`));
-    router(patch, /^\/shop(?:(\/|\/search))\/?$/);
+    router(patch, /^\/shop(?:(\/|\/search))\/?$/, routeActs);
     dom.window.document.body.insertAdjacentHTML(
       "beforeend",
       `<a id=shop href="/shop/search?q=a">s</a><a id=shop-home href="/shop/">h</a>`,
@@ -574,7 +581,7 @@ describe("patch router", () => {
         "data:text/javascript," + encodeURIComponent(outputFiles[0].text)
       ));
       const root = base.startsWith("/") ? base.slice(0, -1) : "";
-      router(patch, new RegExp(`^${root}(?:(/|/blog|(?:/.*)?))/?$`));
+      router(patch, new RegExp(`^${root}(?:(/|/blog|(?:/.*)?))/?$`), routeActs);
       for (const [page, file, landed = page.replace(/\?.*/, "")] of pages) {
         dom.window.document.body.insertAdjacentHTML(
           "beforeend",
@@ -1752,6 +1759,11 @@ describe("patch router", () => {
     assert.deepEqual(calls, []);
   });
 
+  it("installs marko's act around routed handlers once, as it installs", () => {
+    router(patch, /^(\/search)$/, routeActs);
+    assert.equal(actsInstalled, 1);
+  });
+
   it("leaves a submit a later document listener prevented to the page", async () => {
     dom.window.document.addEventListener("submit", (ev) => ev.preventDefault());
     await submit("#post");
@@ -2622,7 +2634,7 @@ describe("patch router", () => {
     scrollBy(0);
     maxScroll = 300;
     ({ router } = await import(`../patch.ts?${Math.random()}`));
-    router(patch, /^(\/search)$/);
+    router(patch, /^(\/search)$/, routeActs);
     const { style } = dom.window.document.documentElement;
     assert.equal(style.overflowAnchor, "none");
     maxScroll = 1000;
@@ -2653,7 +2665,7 @@ describe("patch router", () => {
     calls = [];
     scrollBy(0);
     ({ router } = await import(`../patch.ts?${Math.random()}`));
-    router(patch, /^(\/search)$/);
+    router(patch, /^(\/search)$/, routeActs);
     assert.deepEqual(calls, ["scrollTo 0,700"]);
   });
 });

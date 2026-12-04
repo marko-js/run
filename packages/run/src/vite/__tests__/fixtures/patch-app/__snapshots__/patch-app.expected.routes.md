@@ -4,7 +4,7 @@
 ```marko
 <!-- use tags -->
 
-client import { patch } from "@marko/vite/patch";
+client import { patch, routeActs } from "@marko/vite/patch";
 client import { router } from "virtual:marko-run/runtime/patch";
 import Layout0 from "../../src/routes/+layout.marko";
 import Page1 from "../../src/routes/+page.marko" with { load: "render" };
@@ -18,7 +18,7 @@ import Page8 from "../../src/routes/blog/tag.$$/+page.marko" with { load: "rende
 import Layout9 from "../../src/routes/admin/+layout.marko" with { load: "render" };
 import Page10 from "../../src/routes/admin/users/+page.marko" with { load: "render" };
 
-<script>router((signal, replay) => patch($global, signal, replay), /^(?:\/api|(\/|\/blog|\/blog\/[^/]+|\/blog\/tag(?:\/.*)?|\/about|\/admin\/users))\/?$/)</script>
+<script>router((signal, replay) => patch($global, signal, replay), /^(?:\/api|(\/|\/blog|\/blog\/[^/]+|\/blog\/tag(?:\/.*)?|\/about|\/admin\/users))\/?$/, routeActs)</script>
 <Layout0>
 	<if=input.page<=0>
 		<Page1/>

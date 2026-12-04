@@ -4,12 +4,12 @@
 ```marko
 <!-- use tags -->
 
-client import { patch } from "@marko/vite/patch";
+client import { patch, routeActs } from "@marko/vite/patch";
 client import { router } from "virtual:marko-run/runtime/patch";
 import Page0 from "../../src/routes/+page.marko" with { load: "render" };
 import Page1 from "../../src/routes/about/+page.marko" with { load: "render" };
 
-<script>router((signal, replay) => patch($global, signal, replay), /^(?:(\/|\/about))\/?$/)</script>
+<script>router((signal, replay) => patch($global, signal, replay), /^(?:(\/|\/about))\/?$/, routeActs)</script>
 <if=input.page<=0>
 	<Page0/>
 </>

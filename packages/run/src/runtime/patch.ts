@@ -108,16 +108,19 @@ let atY: number;
 /**
  * Turns links and forms to routes into patch requests that update the live
  * document; anything that is not a patch becomes a document load. The app
- * template installs it from its own scope, once. It takes a click or submit
+ * template installs it from its own scope, once, with marko's `routeActs`, which
+ * it calls so a routed link's or form's handlers run in an act its patch claims.
+ * It takes a click or submit
  * only once every page handler has run and none prevented it, and starts its
  * patch in that dispatch, so marko knows the form a submit submitted and resets
  * it after the flush that brings its content; it resets no form itself. Each
  * patch ends by applying its response or by its signal's abort, and the next
  * `patch()` starts before the navigation it replaces is aborted.
  */
-export function router(page: Patch, routePaths: RegExp) {
+export function router(page: Patch, routePaths: RegExp, acts: () => void) {
   if (patch) return;
   patch = page;
+  acts();
   routes = routePaths;
   history.scrollRestoration = "manual";
   atX = scrollX;

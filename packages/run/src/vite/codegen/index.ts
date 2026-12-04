@@ -69,7 +69,7 @@ export function renderPatchApp(routes: BuiltRoutes, app: PatchApp): string {
   writer.writeLines("<!-- use tags -->\n");
   const imports = writer.branch("imports");
   imports.writeLines(
-    `client import { patch } from "@marko/vite/patch";`,
+    `client import { patch, routeActs } from "@marko/vite/patch";`,
     `client import { router } from "${virtualFilePrefix}/runtime/patch";`,
   );
 
@@ -92,7 +92,7 @@ export function renderPatchApp(routes: BuiltRoutes, app: PatchApp): string {
 
   writer.writeLines(
     "",
-    `<script>router((signal, replay) => patch($global, signal, replay), ${routesRegExp(routes, app)})</script>`,
+    `<script>router((signal, replay) => patch($global, signal, replay), ${routesRegExp(routes, app)}, routeActs)</script>`,
   );
   writeBranches(pageTree(pages.keys()));
   return writer.end();
