@@ -35,7 +35,7 @@ describe("patch router", () => {
   let entries: { url: string; state: unknown }[];
   let index: number;
   let loc: URL;
-  let router: (page: typeof patch, routes: RegExp) => void;
+  let router: (page: typeof patch, routes: RegExp, acts: () => void) => void;
   // The live response's stop: the next `patch()` calls it.
   let current: (() => void) | undefined;
   // Each `patch()` call's `replay`.
