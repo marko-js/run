@@ -16,6 +16,7 @@ import type {
   RouteHandler,
   RouteHandlerResult,
 } from "./legacy-types";
+import { patchPathname } from "./patch-url";
 import thenable from "./thenable";
 import type {
   Context,
@@ -35,6 +36,7 @@ import type {
 import { href } from "./url-builder";
 
 export { getMetaDataLookup as normalizeMeta } from "../vite/utils/meta-data";
+export { pagePathname } from "./patch-url";
 
 // Registered rather than unique: a build can load more than one copy of this
 // module, and the sentinels must compare equal across all of them.
@@ -50,6 +52,10 @@ const parentContextLookup = new WeakMap<Request, Context>();
 const pageResponseInit = {
   status: 200,
   headers: { "content-type": "text/html;charset=UTF-8" },
+};
+const patchResponseInit = {
+  status: 200,
+  headers: { "content-type": "text/javascript;charset=UTF-8" },
 };
 
 globalThis.MarkoRun ??= {
@@ -113,6 +119,12 @@ export function createContext(
   request: Request,
   platform: Platform,
   url: URL = new URL(request.url),
+  // A patch build's request: its kind (never stale: the router answers that)
+  // and the app template whose patch the page takes.
+  patch?: {
+    kind: PatchRequestKind | undefined;
+    app: Marko.Template;
+  },
 ): Context {
   const context: Context = {
     route: route?.path || "",
@@ -173,16 +185,24 @@ export function createContext(
       );
     },
     render(template, input, init) {
+      // A patch build answers a patch request for its app with frames that
+      // update the live document; any other render is a document.
+      const patchKind = patch?.app === template && patch.kind;
       if (init) {
         // Merged rather than replaced: a caller-supplied init keeps the HTML
         // content-type and 200 status unless it names its own.
         const headers = new Headers(init.headers);
-        if (!headers.has("content-type")) {
-          headers.set("content-type", "text/html;charset=UTF-8");
+        if (patchKind || !headers.has("content-type")) {
+          headers.set(
+            "content-type",
+            (patchKind ? patchResponseInit : pageResponseInit).headers[
+              "content-type"
+            ],
+          );
         }
         init = { status: 200, ...init, headers };
       } else {
-        init = pageResponseInit;
+        init = patchKind ? patchResponseInit : pageResponseInit;
       }
 
       if (context.method === "HEAD") {
@@ -192,10 +212,16 @@ export function createContext(
         return new Response(null, init);
       }
 
-      const rendered = template.render({
+      const renderInput = {
         ...input,
         $global: context as unknown as Marko.Global,
-      });
+      };
+      const rendered = patchKind
+        ? (template as PatchTemplate<typeof template>).patch(
+            renderInput,
+            request.headers,
+          )
+        : template.render(renderInput);
 
       // Older/custom renders that cannot be iterated directly go through
       // `toReadable`.
@@ -254,6 +280,114 @@ export function render<T>(
   }
   return context.render(template, input);
 }
+
+/**
+ * A patch request's response as the router takes it, once its handlers and
+ * middleware ran: its redirect as `patchRedirect` answers it, and any other
+ * answer with the caching and cross-origin headers marko's `patchResponseHeaders`
+ * sets over the route's. Every answer keeps its own type, which `render` gave the app's patch.
+ */
+export function patchResponse(
+  response: Response | undefined,
+  request: Request,
+  patchKind: PatchRequestKind,
+  patchResponseHeaders: (
+    kind: PatchRequestKind,
+    headers: Headers,
+    response: Headers,
+  ) => Record<string, string>,
+) {
+  if (!response) return response;
+  const redirect = patchRedirect(response, request);
+  // The in-band answer is the router's own.
+  if (redirect?.status === 202) {
+    redirect.headers.set("cross-origin-resource-policy", "same-origin");
+    return redirect;
+  }
+  response = redirect || response;
+  const added = patchResponseHeaders(
+    patchKind,
+    request.headers,
+    response.headers,
+  );
+  for (const name in added) {
+    if (name === "content-type") continue;
+    try {
+      response.headers.set(name, added[name]);
+    } catch {
+      // A response another fetch gave (a proxied page) has fixed headers.
+      response = new Response(response.body, response);
+      response.headers.set(name, added[name]);
+    }
+  }
+  return response;
+}
+
+/** Warn in development when a handler's answer reaches the POST fallback. */
+export function checkPatchAnswer(
+  response: Response | undefined,
+  request: Request,
+) {
+  if (!response || request.method !== "POST") return;
+  const { status, headers } = response;
+  if (
+    status === 204 ||
+    status === 205 ||
+    ((status === 202 || followedRedirects.has(status)) &&
+      headers.get("location")) ||
+    (response.body && /^\w+\/javascript\b/i.test(headers.get("content-type")!))
+  )
+    return;
+
+  console.warn(
+    status >= 500
+      ? `POST ${request.url} answered a patch request with ${status} without a patch. The router keeps the page to avoid running the handler twice. Return a patch to show the error.`
+      : `POST ${request.url} answered a patch request with neither a patch nor a redirect, so the router submits the form again natively, which can run its handler twice. A route the router patches must answer with a patch or a redirect, or its form can opt out with rel="external".`,
+  );
+}
+
+/**
+ * The answer to a redirect, or nothing for any other response. A 307 or 308 within the
+ * origin, which keeps the request's method and body, targets its page's patch URL, as
+ * the request did, so the fetch follows it (losing a fragment). Any other is answered
+ * in-band: a 202 naming its `location` (resolved, its fragment kept) for the router to
+ * follow as the same navigation, a patch within the origin and a document load
+ * elsewhere, which a 301 keeps the caching of and is otherwise never stored. Both keep
+ * the redirect's other headers (a sign-out's cookies) but its body's length. A redirect
+ * to a scheme other than http(s) is left as it is: neither a fetch nor a browser follows it.
+ */
+function patchRedirect(response: Response, request: Request) {
+  const { status } = response;
+  const location =
+    followedRedirects.has(status) && response.headers.get("location");
+  if (!location) return;
+  const target = new URL(location, request.url);
+  if (!/^https?:$/.test(target.protocol)) return;
+  const follow = status > 306 && target.origin === new URL(request.url).origin;
+  if (follow) target.pathname = patchPathname(target.pathname);
+  response = new Response(null, {
+    status: follow ? status : 202,
+    headers: response.headers,
+  });
+  response.headers.set("location", target.href);
+  response.headers.delete("content-length");
+  if (!follow && (status !== 301 || !response.headers.has("cache-control"))) {
+    response.headers.set("cache-control", "no-store");
+  }
+  return response;
+}
+
+const followedRedirects = new Set([301, 302, 303, 307, 308]);
+
+// Typed here until the published Marko types declare `patch`, its
+// `PatchRequestKind` (what `patchRequestKind` reads) and `patchResponseHeaders`.
+type PatchRequestKind = "patch" | "stale";
+type PatchTemplate<T extends Marko.Template<any>> = T & {
+  patch: (
+    input: Parameters<T["render"]>[0],
+    headers?: Headers,
+  ) => ReturnType<T["render"]>;
+};
 
 const handlerMethod = new WeakMap<HandlerFunction, HttpVerb | false>();
 

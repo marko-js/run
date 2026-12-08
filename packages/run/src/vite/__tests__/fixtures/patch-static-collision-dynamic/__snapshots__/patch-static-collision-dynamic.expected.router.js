@@ -1,0 +1,1 @@
+throw {"message":"Route /blog/post.js is at the patch file of route /blog/$slug, which a static patch build writes at its path with `.js`. Rename it, or turn off `patches`.","stack":"    at [Normalized Error Stack]"}

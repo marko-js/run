@@ -31,11 +31,12 @@ export class BrowserPage {
   }
 
   async goto(href: string, options: GotoOptions = {}) {
-    await this.#navigate(
+    this.#pendingNavigation = this.#navigate(
       href,
       { headers: options.referer ? { referer: options.referer } : {} },
       options.onBodyReady,
     );
+    await this.#pendingNavigation;
   }
 
   fetch(href: string | URL, init?: RequestInit) {
@@ -174,13 +175,22 @@ export class BrowserPage {
   #setupWindow(window: DOMWindow) {
     window.setImmediate ||= setImmediate;
     window.MessageChannel ||= NodeMessageChannel as any;
-    window.fetch ||= ((input: any, init?: RequestInit) =>
-      fetch(
+    window.fetch ||= ((input: any, init?: RequestInit) => {
+      // Node's fetch takes only its own AbortSignal, so one follows jsdom's.
+      let signal: AbortSignal | undefined;
+      if (init?.signal) {
+        const controller = new AbortController();
+        if (init.signal.aborted) controller.abort();
+        else init.signal.addEventListener("abort", () => controller.abort());
+        signal = controller.signal;
+      }
+      return fetch(
         typeof input === "string" || input instanceof URL
           ? new URL(input, window.location.href)
           : input,
-        init,
-      )) as any;
+        { ...init, signal },
+      );
+    }) as any;
     for (const key of [
       "Headers",
       "Request",
@@ -199,18 +209,14 @@ export class BrowserPage {
     });
 
     window.addEventListener("submit", (ev) => {
-      if (ev.defaultPrevented) return;
-      ev.preventDefault();
       const form = ev.target as HTMLFormElement;
       const submitter = (ev as SubmitEvent).submitter;
-      this.#queueNavigation(() => this.#submitForm(form, submitter));
+      this.#queueNavigation(ev, () => this.#submitForm(form, submitter));
     });
     window.addEventListener("click", (ev) => {
-      if (ev.defaultPrevented) return;
       const anchor = (ev.target as Element).closest?.("a[href]");
       if (anchor) {
-        ev.preventDefault();
-        this.#queueNavigation(() =>
+        this.#queueNavigation(ev, () =>
           this.#navigate((anchor as HTMLAnchorElement).href, {
             headers: { referer: this.url() },
           }),
@@ -219,8 +225,10 @@ export class BrowserPage {
     });
   }
 
-  #queueNavigation(nav: () => Promise<unknown>) {
-    this.#pendingNavigation = this.#pendingNavigation.then(nav, nav);
+  #queueNavigation(event: Event, navigate: () => Promise<unknown>) {
+    // The router can still cancel this event later in the same dispatch.
+    const follow = () => (event.defaultPrevented ? undefined : navigate());
+    this.#pendingNavigation = this.#pendingNavigation.then(follow, follow);
   }
 
   async #submitForm(form: HTMLFormElement, submitter?: HTMLElement | null) {

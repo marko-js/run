@@ -57,6 +57,8 @@ export interface Adapter {
     routes: BuiltRoutes;
     builtEntries: string[];
     sourceEntries: string[];
+    /** Where a patch build has each page's patch, for an adapter that writes them; absent without `patches`. */
+    patches?: PatchUrls;
   }): Promise<void> | void;
   typeInfo?(writer: (data: string) => void): Promise<string> | string;
   runtimeInclude?(): Promise<string | undefined> | string | undefined;
@@ -66,6 +68,16 @@ export interface Adapter {
     meta: RouteGenerationData;
   }): Promise<void> | void;
   isEntryTemplate?(event: { template: string; importer: string }): boolean;
+}
+
+/** Where a page's patch is: at its URL on run's server, or in its file on a static host. */
+export interface PatchUrls {
+  /** The path of the page's patch on run's server: its path with a final `!`. */
+  patchPathname(pathname: string): string;
+  /** The static host's file of the page's patch: its path with `.js`, or `index.js` after a final `/`. */
+  patchFilePath(pathname: string): string;
+  /** The page whose patch is the static host's file at `pathname`, or `pathname` itself where it names none. */
+  filePagePath(pathname: string): string;
 }
 
 export interface RouterOptions {
@@ -81,6 +93,16 @@ export interface MarkoRunOptions extends Partial<RouterOptions> {
   routesDir?: string;
   emitRoutes?(routes: Route[]): void | Promise<void>;
   adapter?: Adapter | null;
+  /**
+   * Links and forms to pages update the live page from its patch, at the
+   * page's path with a final `!`, so no route segment or public file may end
+   * in `!`; the static adapter writes it as a `.js` file beside the page's
+   * HTML. A GET link to a route with no page patches where it redirects.
+   * Anything that isn't a patch loads as a document, and `rel="external"`
+   * leaves a link or form to the browser.
+   * @experimental The patch protocol may change in a minor release.
+   */
+  patches?: boolean;
 }
 
 export type Options = MarkoRunOptions & MarkoViteOptions;
