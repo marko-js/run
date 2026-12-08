@@ -1,0 +1,5 @@
++page.marko
+/docs
+  +page.marko
+  /index
+    +page.marko

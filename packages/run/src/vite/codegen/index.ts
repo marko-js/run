@@ -57,7 +57,187 @@ export function renderRouteTemplate(route: Route, markoApi?: string): string {
   return writer.end();
 }
 
-export function renderRouteEntry(route: Route, rootDir: string): string {
+/**
+ * The one template of a patch build: every page is a branch of a chain
+ * that follows the layout tree, picked by `input.page` (`patchPages`), so
+ * a navigation is a branch change on a root every page shares. A page (and a
+ * layout only some pages use) loads lazily, so a page ships what its own
+ * route would have; the router installs from the template's own scope.
+ */
+export function renderPatchApp(routes: BuiltRoutes, app: PatchApp): string {
+  const writer = createStringWriter();
+  writer.writeLines("<!-- use tags -->\n");
+  const imports = writer.branch("imports");
+  imports.writeLines(
+    `client import { patch } from "@marko/vite/patch";`,
+    `client import { router } from "${virtualFilePrefix}/runtime/patch";`,
+  );
+
+  const { pages } = app;
+  const lazy = lazyFiles(pages);
+  const names = new Map<RoutableFile, string>();
+  const importName = (file: RoutableFile, name: string) => {
+    let id = names.get(file);
+    if (!id) {
+      names.set(file, (id = `${name}${names.size}`));
+      imports.writeLines(
+        `import ${id} from "${normalizedRelativePath(
+          path.dirname(app.filePath),
+          file.filePath,
+        )}"${lazy.has(file) ? ` with { load: "render" }` : ""};`,
+      );
+    }
+    return id;
+  };
+
+  writer.writeLines(
+    "",
+    `<script>router((signal, replay) => patch($global, signal, replay), ${routesRegExp(routes, app)})</script>`,
+  );
+  writeBranches(pageTree(pages.keys()));
+  return writer.end();
+
+  function writeBranches(node: PageNode) {
+    const branches = [...node.pages, ...node.children];
+    const last = branches.length - 1;
+    for (let i = 0; i <= last; i++) {
+      const branch = branches[i];
+      const tag = !last ? "" : !i ? "if" : i < last ? "else-if" : "else";
+      if (tag) {
+        writer.writeBlockStart(
+          `<${tag}${tag === "else" ? "" : `=input.page<=${lastPage(branch)}`}>`,
+        );
+      }
+      if ("pages" in branch) {
+        writer.writeBlockStart(`<${importName(branch.layout!, "Layout")}>`);
+        writeBranches(branch);
+        writer.writeBlockEnd("</>");
+      } else {
+        writer.writeLines(
+          `<${importName(branch.page!, "Page")}${
+            branch.key === RoutableFileTypes.Error ? " error=input.error" : ""
+          }/>`,
+        );
+      }
+      if (tag) writer.writeBlockEnd("</>");
+    }
+  }
+
+  function lastPage(branch: Route | PageNode): number {
+    return "pages" in branch
+      ? lastPage(branch.children.at(-1) || branch.pages.at(-1)!)
+      : pages.get(branch)!;
+  }
+}
+
+/** The patch app template: where it is written and each page's branch. */
+export interface PatchApp {
+  filePath: string;
+  pages: Map<Route, number>;
+  /** The app's base path, with both slashes, which its pages are under. */
+  base: string;
+  /** Whether the host has each page's patch as a file (a static build), and no handler to run. */
+  files?: boolean;
+}
+
+/**
+ * Each page's branch index in the patch app template: depth-first over
+ * the layout tree so every subtree is a contiguous range, and the chain
+ * decides a branch with one comparison.
+ */
+export function patchPages(routes: BuiltRoutes) {
+  const pages = new Map<Route, number>();
+  const visit = (node: PageNode) => {
+    for (const route of node.pages) pages.set(route, pages.size);
+    for (const child of node.children) visit(child);
+  };
+  visit(
+    pageTree(
+      [...routes.list, ...(Object.values(routes.special) as Route[])].filter(
+        (route) => route.page,
+      ),
+    ),
+  );
+  return pages;
+}
+
+/**
+ * The lazy modules of a patch build: each page and the layouts not every
+ * page shares. The rest load with the app template on every page.
+ */
+function lazyFiles(pages: Map<Route, number>) {
+  // By path: a browser build reads its routes back from the ssr build's data.
+  const shared = new Map<string, number>();
+  for (const route of pages.keys()) {
+    for (const { filePath } of route.layouts) {
+      shared.set(filePath, (shared.get(filePath) || 0) + 1);
+    }
+  }
+  const lazy = new Set<RoutableFile>();
+  for (const route of pages.keys()) {
+    for (const file of [...route.layouts, route.page!]) {
+      if (shared.get(file.filePath) !== pages.size) lazy.add(file);
+    }
+  }
+  return lazy;
+}
+
+interface PageNode {
+  layout?: RoutableFile;
+  pages: Route[];
+  children: PageNode[];
+}
+
+function pageTree(routes: Iterable<Route>) {
+  const root: PageNode = { pages: [], children: [] };
+  for (const route of routes) {
+    let node = root;
+    for (const layout of route.layouts) {
+      let child = node.children.find((child) => child.layout === layout);
+      if (!child)
+        node.children.push((child = { layout, pages: [], children: [] }));
+      node = child;
+    }
+    node.pages.push(route);
+  }
+  return root;
+}
+
+// One expression tells the client router whether a link or form reaches a route under the
+// app's base, with or without a trailing slash: a page, or on run's server a GET or POST handler
+// with no page. Other routes are the browser's.
+function routesRegExp(routes: BuiltRoutes, { base, files }: PatchApp) {
+  const alternatives: string[] = [];
+  for (const route of routes.list) {
+    if (
+      route.page ||
+      (!files && (hasVerb(route, "get") || hasVerb(route, "post")))
+    ) {
+      alternatives.push(
+        route.path.segments
+          .map((segment) =>
+            segment === "$$"
+              ? "(?:\\/.*)?"
+              : segment === "$"
+                ? "\\/[^/]+"
+                : "\\/" + escapeRegExp(segment),
+          )
+          .join("") || "\\/",
+      );
+    }
+  }
+  return `/^${escapeRegExp(base.slice(0, -1))}(?:${alternatives.join("|")})\\/?$/`;
+}
+
+function escapeRegExp(source: string) {
+  return source.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+}
+
+export function renderRouteEntry(
+  route: Route,
+  rootDir: string,
+  patches?: PatchApp,
+): string {
   const { key, index, handler, page, middleware, meta } = route;
   const verbs = getVerbs(route);
 
@@ -136,7 +316,10 @@ export function renderRouteEntry(route: Route, rootDir: string): string {
 
   if (page) {
     imports.writeLines(
-      `import page from "${normalizedRelativePath(rootDir, route.templateFilePath!)}";`,
+      `import page from "${normalizedRelativePath(
+        rootDir,
+        patches ? patches.filePath : route.templateFilePath!,
+      )}";`,
     );
   }
   if (meta) {
@@ -164,7 +347,12 @@ export function renderRouteEntry(route: Route, rootDir: string): string {
 
   for (const verb of verbs) {
     writeRouteOptions(optionsWriter, route, verb);
-    writeRouteEntryHandler(writer, route, verb);
+    writeRouteEntryHandler(
+      writer,
+      route,
+      verb,
+      patches ? `{ page: ${patches.pages.get(route)} }` : "{}",
+    );
   }
 
   optionsWriter.join();
@@ -179,6 +367,7 @@ export function renderRouter(
   options: RouterOptions = {
     trailingSlashes: "RedirectWithout",
   },
+  patches?: PatchApp,
 ): string {
   const writer = createStringWriter();
 
@@ -192,8 +381,14 @@ export function renderRouter(
   }
 
   imports.writeLines(
-    `import { NotHandled, NotMatched, createContext } from "${virtualFilePrefix}/runtime/internal";`,
+    `import { NotHandled, NotMatched, createContext${patches ? ", pagePathname, patchResponse, checkPatchAnswer" : ""} } from "${virtualFilePrefix}/runtime/internal";`,
   );
+  if (patches) {
+    imports.writeLines(
+      `import { PatchRequestKind, patchRequestKind, patchResponseHeaders } from "@marko/vite/patch";`,
+      `import patchApp from "${normalizedRelativePath(rootDir, patches.filePath)}";`,
+    );
+  }
 
   for (const route of routes.list) {
     const verbs = getVerbs(route);
@@ -212,9 +407,20 @@ export function renderRouter(
   }
   for (const route of Object.values(routes.special) as Route[]) {
     imports.writeLines(
-      `import page${route.key} from "${normalizedRelativePath(rootDir, route.templateFilePath!)}";`,
+      `import page${route.key} from "${normalizedRelativePath(
+        rootDir,
+        patches ? patches.filePath : route.templateFilePath!,
+      )}";`,
     );
   }
+  const pageInput = (route: Route, rest = "") =>
+    patches
+      ? `{ page: ${patches.pages.get(route)}${rest && ","}${rest} }`
+      : rest
+        ? `{${rest} }`
+        : "{}";
+  // A page of the patch app answers a patch request as well.
+  const acceptsPage = `context.request.headers.get('Accept')?.includes('text/html')${patches ? " || patchKind" : ""}`;
 
   writer
     .writeLines(
@@ -224,7 +430,13 @@ globalThis.__marko_run__ = { match, fetch, invoke };
     )
     .writeBlockStart(`export function match(method, pathname) {`)
     .writeLines(
-      `return match_internal(method, pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname)
+      ...(patches
+        ? [
+            "// A patch URL routes as its page.",
+            "pathname = pagePathname(pathname);",
+          ]
+        : []),
+      `return match_internal(method, ${trimmedPathname})
 };
 
 function match_internal(method, pathname) {
@@ -261,11 +473,43 @@ function match_internal(method, pathname) {
       "export async function invoke(route, request, platform, url) {",
     );
 
-  renderTrailingSlashPolicy(writer, options);
-
-  writer.writeLines(
-    "const context = createContext(route, request, platform, url);",
-  );
+  if (patches) {
+    // A patch of another build runs no handler: the router loads or resubmits.
+    writer
+      .writeLines(
+        "url ??= new URL(request.url);",
+        "const page = pagePathname(url.pathname);",
+        "if (page === url.pathname) return invoke_internal(route, request, platform, url);",
+        "const patchKind = patchRequestKind(request.headers);",
+        "// A browser's own load or embed of a `!` URL (a reload, a `<script src>` on another site),",
+        "// which its Fetch Metadata marks, has no kind: it gets the page at that path.",
+        "if (!patchKind) {",
+        "\tconst { pathname } = url;",
+        `\treturn invoke_internal(match_internal(request.method, ${trimmedPathname}), request, platform, url);`,
+        "}",
+        "if (patchKind === PatchRequestKind.Stale) return new Response(null, { status: 412, headers: patchResponseHeaders(patchKind, request.headers) });",
+        "// Handlers read a patch's URL as its page's document's.",
+        "url.pathname = page;",
+        "request = new Request(url, request);",
+        "const response = patchResponse(await invoke_internal(route, request, platform, url, patchKind), request, patchKind, patchResponseHeaders);",
+        "if (import.meta.env.DEV) checkPatchAnswer(response, request);",
+        "return response;",
+      )
+      .writeBlockEnd("}")
+      .writeLines("")
+      .writeBlockStart(
+        "async function invoke_internal(route, request, platform, url, patchKind) {",
+      );
+    renderTrailingSlashPolicy(writer, options);
+    writer.writeLines(
+      "const context = createContext(route, request, platform, url, { kind: patchKind, app: patchApp });",
+    );
+  } else {
+    renderTrailingSlashPolicy(writer, options);
+    writer.writeLines(
+      "const context = createContext(route, request, platform, url);",
+    );
+  }
 
   if (hasErrorPage) {
     writer.writeBlockStart("try {");
@@ -289,8 +533,8 @@ function match_internal(method, pathname) {
 
   if (hasNotFoundPage) {
     writer.write(`
-    if (context.request.headers.get('Accept')?.includes('text/html')) {
-      return context.render(page404, {}, { status: 404, headers: { vary: 'accept' } });
+    if (${acceptsPage}) {
+      return context.render(page404, ${pageInput(routes.special[RoutableFileTypes.NotFound]!)}, { status: 404, headers: { vary: 'accept' } });
     }`);
   }
 
@@ -307,11 +551,9 @@ function match_internal(method, pathname) {
   if (hasErrorPage) {
     writer
       .writeBlockStart(`} catch (error) {`)
-      .writeBlockStart(
-        `if (context.request.headers.get('Accept')?.includes('text/html')) {`,
-      )
+      .writeBlockStart(`if (${acceptsPage}) {`)
       .writeLines(
-        `return context.render(page500, { error }, { status: 500, headers: { vary: 'accept' } });`,
+        `return context.render(page500, ${pageInput(routes.special[RoutableFileTypes.Error]!, " error")}, { status: 500, headers: { vary: 'accept' } });`,
       )
       .writeBlockEnd("}")
       .writeLines("throw error;")
@@ -320,7 +562,7 @@ function match_internal(method, pathname) {
 
   writer.writeBlockEnd("}");
 
-  renderFetch(writer, hasErrorPage);
+  renderFetch(writer, hasErrorPage, !!patches);
 
   return writer.end();
 }
@@ -658,6 +900,7 @@ function writeRouteEntryHandler(
   writer: Writer,
   route: Route,
   verb: HttpVerb,
+  pageInput: string,
 ): void {
   const { key, index, page, handler, middleware } = route;
   const len = middleware.length;
@@ -681,7 +924,7 @@ function writeRouteEntryHandler(
       const name = `${verb}Handler`;
 
       continuations.writeLines(
-        `const ${currentName} = (data) => render(context, page, {}, data);`,
+        `const ${currentName} = (data) => render(context, page, ${pageInput}, data);`,
       );
 
       if (len) {
@@ -705,10 +948,10 @@ function writeRouteEntryHandler(
       hasBody = true;
     } else if (len) {
       continuations.writeLines(
-        `const ${currentName} = (data) => render(context, page, {}, data);`,
+        `const ${currentName} = (data) => render(context, page, ${pageInput}, data);`,
       );
     } else {
-      writer.writeLines(`return render(context, page, {});`);
+      writer.writeLines(`return render(context, page, ${pageInput});`);
       hasBody = true;
     }
   } else if (handler?.verbs?.includes(verb)) {
@@ -763,13 +1006,13 @@ function writeRouteEntryHandler(
   writer.writeBlockEnd("}");
 }
 
-function renderFetch(writer: Writer, hasErrorPage: boolean) {
+function renderFetch(writer: Writer, hasErrorPage: boolean, patches: boolean) {
   writer.write(`
 export async function fetch(request, platform) {
   try {
     const url = new URL(request.url);
     const { pathname } = url;
-    const route = match_internal(request.method, pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname);
+    const route = ${patches ? "match(request.method, pathname)" : `match_internal(request.method, ${trimmedPathname})`};
     return await invoke(route, request, platform, url);
   } catch (error) {
     if (import.meta.env.DEV) {
@@ -782,8 +1025,12 @@ export async function fetch(request, platform) {
 }`);
 }
 
-// The policy lives in `invoke` so every entry point — the generated `fetch`
-// and the public `match`/`invoke` pair adapters compose — applies it.
+// The path a route matches: a trailing slash names the same route.
+const trimmedPathname =
+  "pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname";
+
+// The policy lives in `invoke` (a patch build's on the page's URL) so every entry
+// point — the generated `fetch` and the public `match`/`invoke` pair adapters compose — applies it.
 function renderTrailingSlashPolicy(writer: Writer, options: RouterOptions) {
   if (!options.trailingSlashes || options.trailingSlashes === "Ignore") {
     return;

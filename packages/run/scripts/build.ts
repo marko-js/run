@@ -11,6 +11,7 @@ const opts: BuildOptions = {
     "src/runtime/index.ts",
     "src/runtime/router.ts",
     "src/runtime/client.ts",
+    "src/runtime/patch.ts",
     "src/runtime/url-builder.ts",
     "src/runtime/internal.ts",
     "src/adapter/index.ts",
@@ -41,6 +42,10 @@ const opts: BuildOptions = {
 await Promise.all([
   build({
     ...opts,
+    // The client router is only loaded as ESM, by Vite into the browser build.
+    entryPoints: (opts.entryPoints as string[]).filter(
+      (entry) => entry !== "src/runtime/patch.ts",
+    ),
     format: "cjs",
     outExtension: { ".js": ".cjs" },
     define: {

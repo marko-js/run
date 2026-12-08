@@ -1,0 +1,7 @@
++page.marko
+/blog
+  /post
+    +page.marko
+  /$slug
+    /`index.js`
+      +handler.ts { "verbs": ["get"] }
