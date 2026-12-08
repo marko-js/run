@@ -1,0 +1,1 @@
+throw {"message":"Route /docs/index cannot be patched from a static host: its patch file, /docs/index.js, is that of /docs/. Rename it, or turn off `patches`.","stack":"    at [Normalized Error Stack]"}

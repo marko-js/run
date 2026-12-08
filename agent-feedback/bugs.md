@@ -385,3 +385,75 @@ The fixture's client component never hydrates (each `click` step leaves the butt
 `packages/run/src/vite/codegen/index.ts` › `renderRouteTypeInfo` | 2026-11-17 | impact:low | effort:low
 
 `renderRouteTypeInfo` runs each route file's path through `stripTsExtension`, so `.marko-run/routes.d.ts` writes `typeof import("../src/routes/+handler")` and `declare module "../src/routes/+handler"`. Under `"module": "nodenext"` TypeScript rejects those with `TS2835: Relative import paths need explicit file extensions`, and the route files lose their `Run` types; `"moduleResolution": "bundler"` accepts them, which is why the docs recommend it. Emitting the `.js` form (`../src/routes/+handler.js`), which both resolutions map back to the `.ts` source, would let `nodenext` apps use the generated types too; check that the `declare module` augmentations still apply once their specifiers change.
+
+## Stop dev deadlocking on outdated optimized deps under a multi-environment plugin
+
+`packages/run/src/vite/plugin.ts` › `configEnvironment` | 2026-09-12 | impact:high | effort:med
+
+With `optimizeDeps.ignoreOutdatedRequests` on for the client environment, a request for a pre-bundled dep whose `?v=` hash is stale no longer 504s: Vite's optimized-dep `load` awaits the dep's `processing` promise instead, and the pending re-optimization waits for in-flight requests to settle, so every module request of the page hangs forever (seen on `marko-idle` under `@cloudflare/vite-plugin` after a cold start: 30 requests pending, `curl` of the same file without `?v=` answers at once). Without the option the stale hashes 504 on every hop instead, and each import of the app template carries a different hash, so the importers were rewritten while deps were still being added one generation at a time even though `@marko/vite` lists every runtime feature in `optimizeDeps.include`. The fix is to find why the client optimizer's init still adds deps after the app template transforms under this plugin (compare `environment.depsOptimizer.metadata.browserHash` across the first requests) rather than to ignore the outdated requests.
+
+## Keep a held form navigation and a scroll restore's anchoring hold out of a back/forward cache restore
+
+`packages/run/src/runtime/patch.ts` › `router` | 2026-10-08 | impact:med | effort:med
+
+Leaving the document while a patch navigation streams cuts its response. The router already handles the leave: `beforeunload` marks the navigation under way (`nav.l`), so `load()` leaves the page as it is instead of replacing the user's own navigation; `pagehide` aborts a navigation with no submitted form, so Marko applies none of its held frames after a restore; and a page the cache restores before its response ended (`whole` unset) reloads on `pageshow`. Still open: a submitted form's navigation (GET or POST) runs on past `pagehide`, so a first frame held for a lazy module can still apply after Chrome restores the page and push an entry the user left; and the anchoring hold (`overflow-anchor: none`) of a reload's scroll restore is released only by the restore's last pass on the load's own `pageshow`, so it would survive into a restore of a page left before its `load`. Proposed: on `pageshow` with `persisted`, release the anchoring hold. Never add an `unload` listener. Also document: a `Cache-Control: no-store` document becomes ineligible for Chrome's back/forward cache after its first patch, as patch responses are `no-store`. Research: the workspace note `patch-bfcache-abort-research.md` §1; verify with `pageshow`'s `persisted` and `performance.getEntriesByType("navigation")[0].notRestoredReasons`.
+
+## Match the browser's link targets and pings in the patch router (deferred)
+
+`packages/run/src/runtime/patch.ts` › `onClick` | 2026-10-08 | impact:low | effort:low
+
+Three link cases where the router does something other than what a browser does natively; the owner deferred them. (1) `<base target>`: a browser gives a link without its own `target` the first `base[target]`'s target, so under `<base target=_blank>` links open a new tab; `isSelfTarget` reads only the element's `target`/`formtarget`, so those links patch in place. Fall back to `document.querySelector("base[target]")?.getAttribute("target")` (about +35 B). (2) `target=_top`/`_parent` in a top-level page: with no parent, a browser navigates the same browsing context as `_self`; the router treats any target other than `_self` as foreign and leaves it to a document load. Treat both as `_self` when `top === self` (about +25 B). (3) `<a ping>`: a browser (Chrome, Safari; Firefox has it off by default) POSTs hyperlink-auditing pings to the listed URLs when the link is followed; the router follows the link with no ping. Leave `a[ping]` to the browser (about +12 B), or send the pings with `navigator.sendBeacon` (more bytes).
+
+## Announce a patch navigation's new page to assistive tech (deferred)
+
+`packages/run/src/runtime/patch.ts` › `navigate` | 2026-10-08 | impact:med | effort:low
+
+A document load is announced by screen readers (the new page's title), but a patch navigation changes the page in place with no announcement. Client routers commonly ship an announcer: Next.js (a built-in route announcer that reads `document.title`, else the first `h1`, else the path, into a visually hidden `aria-live` region), Gatsby (a built-in `aria-live` announcer naming the new page), SvelteKit (announces the new page's title after navigation), Nuxt (an opt-in `<NuxtRouteAnnouncer>` component) and Astro's client router (announces the new page's title); React Router/Remix leave it to the app. Here it would be a visually hidden `<div aria-live="assertive" aria-atomic="true">` the router appends once and sets to `document.title` when a navigation commits (about +80 B). It is a node outside the template's DOM at the end of `body`, so check that nothing in marko's resume walking or a patch's structure counts `body`'s children before adding it; otherwise document how an app adds its own.
+
+## Honor a patch response's `Refresh` header as a browser does (deferred)
+
+`packages/run/src/runtime/patch.ts` › `navigate` | 2026-10-08 | impact:low | effort:low
+
+A browser honors a navigation response's `Refresh: <seconds>[; url=<url>]` header by reloading (or navigating to the URL) after the delay; `fetch` ignores it, so a patch navigation answered with one never refreshes. A `<meta http-equiv=refresh>` a patch inserts still works, since browsers process it on insertion. Proposed: when a navigation commits, parse its response's `refresh` header and schedule a `location.assign` (cancelled by the next navigation), matching the browser's parsing. About +60 B; low priority (rare on page responses). Found reviewing the `@rill/http` client router, which handled it.
+
+## `document.referrer` stays the document's original referrer across patch navigations (deferred)
+
+`packages/run/src/runtime/patch.ts` › `navigate` | 2026-10-08 | impact:low | effort:low
+
+After a native navigation `document.referrer` names the previous page; after a patch navigation it still names whatever referred the original document load. Request `Referer` headers are right (`fetch` sends the current URL), so only client code reading `document.referrer` sees a stale value. Proposed, if it matters to apps: on commit, redefine `document.referrer` on the document as the URL being left (honoring the page's `Referrer-Policy`, which a plain redefinition would not), about +40 B; otherwise document it.
+
+## Keep a patch's restored scroll and focus when the browser autofocuses a control it inserts
+
+`packages/run/src/runtime/patch.ts` › `scrollEntry` | 2026-10-15 | impact:med | effort:med
+
+Until a document has processed an `[autofocus]` control, Chromium and Firefox focus the first one inserted, and scroll to it, at the next rendering update where focus is at the document and no element is the target (HTML's "flush autofocus candidates"); a document that loaded without one (a reload, a load from another entry) still has that pending. So after a reload, a back or forward patch to a page with a control — the router leaves focus at the document on a traversal and never autofocuses one itself — gets the browser's autofocus, which scrolls to the control instead of the restored scroll (repro: a tall page with `<input autofocus>` at the top, scroll to 1000, patch-link away, reload, back: `scrollY` 0, focus on the input; without the reload it stays at 1000). The same autofocus hits a link to a fragment whose target streams in after the control, where a document load waits for the target: it focuses the control, and `scrollEntry` takes that scroll for the user's and never scrolls to the target. Directions considered: a marko apply hook that inserts a traversal's patched content without making its controls candidates (candidacy is decided at insertion: `autofocus` set after inserting makes none, so apply could set it then when the router asks); holding focus on the body (a temporary `tabindex="-1"`) through that rendering update so the browser finds focus taken and retires its autofocus, which works in both browsers but was rejected as a hack. `marko-ecommerce`'s `pnpm run validate` checks both cases as the browser's behavior today.
+
+## Encode a patched form's URL-encoded body's newlines as a browser does
+
+`packages/run/src/runtime/patch.ts` › `onSubmit` | 2026-10-28 | impact:low | effort:low
+
+A URL-encoded body sends a textarea's newline as LF (`a%0Ab`) where a browser normalizes names and values to CRLF (`a%0D%0Ab`), confirmed in Chromium, Firefox and WebKit and left by the owner (2026-10-28) as not worth the bytes for the experimental release; `fetch` already does this for a multipart body. Mapping `[...data]` through `.replace(/\r?\n|\r/g, "\r\n")` costs +27 B. Revisit if an app reports it. The router likewise sends a `text/plain` form URL-encoded and a file outside a multipart POST as its name, which the owner (2026-12-01) judged rare developer mistakes not worth guarding.
+
+## Leave the commit to the page when an app cancels its `pushState`
+
+`packages/run/src/runtime/patch.ts` › `navigate` | 2026-10-28 | impact:med | effort:med
+
+Where `window.navigation` exists, the commit's `history.pushState` fires a cancelable `navigate` event. An app listener that cancels it (an unsaved-changes guard whose user picks Cancel, which today prompts at the commit, after the request) leaves the patched page under the old URL: confirmed in Chromium, Firefox and WebKit. The router half (+28 B brotli): make the history call before the commit's own state changes, and when `location.href` did not become the target, abort the navigation, clear `active` and return. That is not enough alone: Marko's `apply` (`packages/runtime-tags/src/dom/patches/apply.ts`, `commit &&= void commit()`) applies the first frame even when `onCommit` stopped the response; it must check the stop after the commit and apply nothing, as the commit-wait fold (`f1d7dfc187f`, not in the release) did. The owner deferred both to after the experimental release (2026-10-28).
+
+## Tell an app's own history entries from other documents
+
+`packages/run/src/runtime/patch.ts` › `onPopState` | 2026-10-28 | impact:low | effort:med
+
+The router knows the shown document by URL (`current`), so an app's `history.replaceState` that changes the query (a filter UI writing `?q=`) makes the next in-page fragment navigation read as a traversal to another document: the router requests the page again and patches it in place (one wasted request; URL and page stay in step). Confirmed in Chromium, Firefox and WebKit. Taking a key-less popstate as the shown document fixes it for 0 B but breaks the pinned behavior that a traversal to an entry the app pushed for another path is requested ("requests a traversal to another document's entry"). A fix needs a per-entry record of which document it belongs to, kept in the entry's state.
+
+## Bound the router's per-entry scroll record
+
+`packages/run/src/runtime/patch.ts` › `saveScroll` | 2026-10-28 | impact:low | effort:low
+
+`scrolls` gains an entry per history entry and is written to `sessionStorage.$MR` on every `pagehide`, and `order` grows by one per push; neither is trimmed (a write past the storage quota fails silently and a reload then starts at the top). Long sessions on one tab are the only cost. Trim both to the entries the browser can still traverse to (`history.length` around the shown one), or cap them as `kept` is capped.
+
+## Resubmit a stale form past a control named `requestSubmit`
+
+`packages/run/src/runtime/patch.ts` › `resubmit` | 2026-10-28 | impact:low | effort:low
+
+A form's named controls shadow its methods: with a control named `requestSubmit`, `resubmit` throws twice and a stale build's refusal leaves the page with nothing submitted. Calling `HTMLFormElement.prototype.requestSubmit` on the form instead costs a few bytes. Unlikely in practice.

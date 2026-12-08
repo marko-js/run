@@ -1,3 +1,4 @@
+import type { PatchUrls } from "@marko/run/vite";
 import fs from "fs";
 import { WritableStream as Parser } from "htmlparser2/WritableStream";
 import kleur from "kleur";
@@ -15,6 +16,11 @@ export interface Options {
    * canonical form: `"add"` for `foo/index.html`, `"remove"` for `foo.html`.
    */
   trailingSlash?: TrailingSlash;
+  /**
+   * Writes each page's patch beside its HTML (`about.html` and `about.js`,
+   * `blog/index.html` and `blog/index.js`), for a patch build's router.
+   */
+  patches?: PatchUrls;
 }
 
 type TrailingSlash = "add" | "remove";
@@ -67,6 +73,9 @@ export default function createCrawler(
   const notFoundPath =
     opts.notFoundPath && resolvePath(opts.notFoundPath, origin)!;
   let seen: Set<string>;
+  // In a patch build, each file a patch or a host's answer for a page's path
+  // takes: by its page, and whether it is the page's patch.
+  let files: Map<string, [page: string, patch: boolean]>;
   let queue: Promise<VisitResult>[];
   let pending: Promise<any> | undefined;
 
@@ -159,6 +168,10 @@ export default function createCrawler(
         }
       }
 
+      // A host answers a path with an extension from its file first.
+      if (opts.patches && /\.\w+$/.test(url.pathname)) {
+        claim(url.pathname, url.pathname, false);
+      }
       fs.mkdirSync(nodePath.dirname(filePath), { recursive: true });
       pageWriter = fs.createWriteStream(filePath);
 
@@ -179,6 +192,9 @@ export default function createCrawler(
         );
       }
 
+      if (opts.patches && status === 200 && htmlContentType && !url.search) {
+        await writePatch(url, opts.patches);
+      }
       return { path, status, ok: true, file: filePath };
     } finally {
       parser.end();
@@ -187,6 +203,59 @@ export default function createCrawler(
         await finished(pageWriter);
       }
     }
+  }
+
+  // A page's patch holding nothing, as the server answers its patch URL without the
+  // router's header; a route answering anything else has none.
+  async function writePatch(
+    { pathname }: URL,
+    { filePagePath, patchFilePath, patchPathname }: PatchUrls,
+  ) {
+    const res = await makeRequest(
+      new Request(new URL(patchPathname(pathname), origin)),
+    );
+    if (
+      res.status !== 200 ||
+      !res.headers.get("content-type")?.includes("javascript")
+    ) {
+      await res.body?.cancel();
+      return;
+    }
+    const file = patchFilePath(pathname);
+    // The router reads a file's page off its name, which `/blog/index` shares with `/blog/`.
+    if (filePagePath(file) !== pathname) {
+      throw new Error(
+        `Static build failed: the patch of ${pathname} would be ${file.slice(1)}, the patch file of ${filePagePath(file)}. Rename the page, or turn off \`patches\`.`,
+      );
+    }
+    claim(file, pathname, true);
+    const filePath = nodePath.join(out, file);
+    fs.mkdirSync(nodePath.dirname(filePath), { recursive: true });
+    // Streamed to its file as a page's HTML is.
+    const patchWriter = fs.createWriteStream(filePath);
+    try {
+      await res.body?.pipeTo(
+        new WritableStream({
+          write(data) {
+            patchWriter.write(data);
+          },
+        }),
+      );
+    } finally {
+      patchWriter.end();
+      await finished(patchWriter);
+    }
+  }
+
+  // Takes `file` for `page`, failing where a patch and another page would share it.
+  function claim(file: string, page: string, patch: boolean) {
+    const owner = files.get(file);
+    if (owner && (patch || owner[1])) {
+      throw new Error(
+        `Static build failed: ${owner[1] ? "the patch of " : ""}${owner[0]} and ${patch ? "the patch of " : ""}${page} would both be ${file.slice(1)}. Rename one, or turn off \`patches\`.`,
+      );
+    }
+    files.set(file, [page, patch]);
   }
 
   return {
@@ -201,6 +270,7 @@ export default function createCrawler(
         .filter(Boolean) as string[];
 
       seen = new Set(startPaths);
+      files = new Map();
 
       const results: CrawlResults = {
         success: [],
