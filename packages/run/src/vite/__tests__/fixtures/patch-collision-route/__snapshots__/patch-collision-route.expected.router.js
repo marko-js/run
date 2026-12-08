@@ -1,0 +1,1 @@
+throw {"message":"Route /about! has a segment ending in `!`, which a patch build's patch URLs end in. Rename it, or turn off `patches`.","stack":"    at [Normalized Error Stack]"}
