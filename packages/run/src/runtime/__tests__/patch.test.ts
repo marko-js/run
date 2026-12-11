@@ -2706,8 +2706,23 @@ describe("patch router", () => {
     assert.deepEqual(applied, ["{post}", "{s}", "{post}"]);
   });
 
-  for (const status of [204, 205]) {
-    it(`fetches Back again after a POST answers ${status}`, async () => {
+  for (const [outcome, answer] of [
+    ["answers 204", () => new Response(null, { status: 204 })],
+    ["answers 205", () => new Response(null, { status: 205 })],
+    ["is still pending", () => new Promise<Response>(() => {})],
+    ["fails on the network", () => Promise.reject(new TypeError("network"))],
+    [
+      "returns a download",
+      () =>
+        new Response("a,b", {
+          headers: {
+            "content-type": "text/csv",
+            "content-disposition": "attachment",
+          },
+        }),
+    ],
+  ] as const) {
+    it(`fetches Back again when a POST ${outcome}`, async () => {
       responses.push(() =>
         withUrl(patchResponse(["{old}"]), "http://app.example/search!"),
       );
@@ -2716,19 +2731,20 @@ describe("patch router", () => {
         withUrl(patchResponse(["{cart}"]), "http://app.example/cart!?x=1"),
       );
       await click("#self");
-      responses.push(() =>
-        withUrl(new Response(null, { status }), "http://app.example/cart!"),
+      responses.push(async () =>
+        withUrl(await answer(), "http://app.example/cart!"),
       );
       await submit("#post");
       responses.push(() =>
         withUrl(patchResponse(["{fresh}"]), "http://app.example/search!"),
       );
       await traverse(-1);
+      assert.equal(requests.length, 4);
       assert.deepEqual(applied, ["{old}", "{cart}", "{fresh}"]);
     });
   }
 
-  it("drops every kept response when a mutation starts", async () => {
+  it("drops every kept response once a mutation's page commits", async () => {
     responses.push(() =>
       withUrl(patchResponse(["{s}"]), "http://app.example/search"),
     );
