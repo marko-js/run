@@ -93,7 +93,7 @@ let incomplete: unknown;
 /**
  * The last response of each entry that ended whole, replayed on a traversal
  * back to it as a back/forward cache would (memory only, as held shells are),
- * until a mutation's page commits.
+ * until the next mutation starts.
  */
 const kept = new Map<number, Response>();
 /** This document's entries in session order, as far as it knows them. */
@@ -285,6 +285,8 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
   const { signal } = (nav.x = new AbortController());
   // A read of the URL shown replaces its entry, as a browser does.
   const replace = !body && url.href === location.href;
+  // A POST may change every kept page even when no new page commits.
+  if (body) kept.clear();
   // A traversal to a kept entry replays its response and requests nothing.
   const replay = nav.p && kept.get(nav.p);
   // Marko's headers name the page's build and what it holds.
@@ -320,7 +322,6 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
       redirect = new URL(redirect, response.url);
       if (redirect.origin !== location.origin || !isRoute(redirect) || !--hops)
         break;
-      if (body) kept.clear();
       url = redirect;
       // A location naming no fragment keeps the navigation's, as a fetch's redirect does.
       nav.h = redirect.hash || nav.h;
@@ -376,8 +377,6 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
       nav.b?.blur();
       whole = 0;
       nav.c = 1;
-      // A mutation (a logout, say) may change what every kept page showed.
-      if (body) kept.clear();
       current = documentOf(target);
       saveScroll();
       if (nav.p) {

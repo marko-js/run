@@ -2706,7 +2706,29 @@ describe("patch router", () => {
     assert.deepEqual(applied, ["{post}", "{s}", "{post}"]);
   });
 
-  it("drops every kept response once a mutation's page commits", async () => {
+  for (const status of [204, 205]) {
+    it(`fetches Back again after a POST answers ${status}`, async () => {
+      responses.push(() =>
+        withUrl(patchResponse(["{old}"]), "http://app.example/search!"),
+      );
+      await click("#page");
+      responses.push(() =>
+        withUrl(patchResponse(["{cart}"]), "http://app.example/cart!?x=1"),
+      );
+      await click("#self");
+      responses.push(() =>
+        withUrl(new Response(null, { status }), "http://app.example/cart!"),
+      );
+      await submit("#post");
+      responses.push(() =>
+        withUrl(patchResponse(["{fresh}"]), "http://app.example/search!"),
+      );
+      await traverse(-1);
+      assert.deepEqual(applied, ["{old}", "{cart}", "{fresh}"]);
+    });
+  }
+
+  it("drops every kept response when a mutation starts", async () => {
     responses.push(() =>
       withUrl(patchResponse(["{s}"]), "http://app.example/search"),
     );
