@@ -176,7 +176,7 @@ function onPopState() {
   const same =
     (current === documentOf(location) && (!d || d === entry.d)) ||
     (!k && active?.x);
-  const pop = (k && order.find((state) => state.k === k)) || {
+  const pop = (k && findEntry("k", k)) || {
     k: k || Math.random(),
     d: d || (same ? entry.d : Math.random()),
   };
@@ -510,6 +510,10 @@ function getState(): Partial<EntryState> {
   return state && typeof state === "object" ? state : {};
 }
 
+function findEntry(by: keyof EntryState, id: number) {
+  for (const state of order) if (state[by] === id) return state;
+}
+
 function setEntry(next: EntryState) {
   history.replaceState(Object.assign(getState(), next), "");
 }
@@ -525,10 +529,7 @@ function record(next: EntryState, replace?: boolean) {
     if (!gone.length) return;
     for (const state of gone) delete scrolls[state.k];
   }
-  documents: for (const id of kept.keys()) {
-    for (const state of order) if (state.d === id) continue documents;
-    kept.delete(id);
-  }
+  for (const id of kept.keys()) if (!findEntry("d", id)) kept.delete(id);
 }
 
 // The browser's own submission, past this router once.
