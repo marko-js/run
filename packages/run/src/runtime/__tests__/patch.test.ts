@@ -2751,6 +2751,9 @@ describe("patch router", () => {
     await fragment("#a");
     await fragment("#b");
     await traverse(-2);
+    const discarded = entries
+      .slice(index + 1)
+      .map(({ state }) => (state as { k: number }).k);
     responses.push(() =>
       withUrl(patchResponse(["{s}"]), "http://app.example/search!"),
     );
@@ -2758,6 +2761,10 @@ describe("patch router", () => {
     await traverse(-1);
     assert.deepEqual(applied, ["{post}", "{s}", "{post}"]);
     assert.equal(requests.length, 2);
+    dom.window.dispatchEvent(new dom.window.Event("pagehide"));
+    const saved = JSON.parse(sessionStorage.$MR);
+    for (const key of discarded) assert.ok(!(key in saved));
+    assert.ok(history.state.k in saved);
   });
 
   it("keeps a fragment's document when a read replaces its first entry", async () => {

@@ -520,7 +520,11 @@ function record(next: EntryState, replace?: boolean) {
   const at = order.indexOf(entry);
   if (replace) {
     if (~at) order[at] = next;
-  } else if (!order.splice(at + 1, Infinity, next).length) return;
+  } else {
+    const gone = order.splice(at + 1, Infinity, next);
+    if (!gone.length) return;
+    for (const state of gone) delete scrolls[state.k];
+  }
   documents: for (const id of kept.keys()) {
     for (const state of order) if (state.d === id) continue documents;
     kept.delete(id);
