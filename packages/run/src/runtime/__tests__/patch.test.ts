@@ -2692,6 +2692,106 @@ describe("patch router", () => {
     assert.deepEqual(applied, ["{posted}", "{form}", "{posted}"]);
   });
 
+  it("restores a fragment of a POST result after leaving the document", async () => {
+    responses.push(() =>
+      withUrl(patchResponse(["{post}"]), "http://app.example/cart!"),
+    );
+    await submit("#post");
+    await fragment("#reviews");
+    scrollBy(220);
+    responses.push(() =>
+      withUrl(patchResponse(["{s}"]), "http://app.example/search!"),
+    );
+    await click("#page");
+    responses.push(() =>
+      withUrl(patchResponse(["{get}"]), "http://app.example/cart!"),
+    );
+    await traverse(-1);
+    assert.equal(loc.href, "http://app.example/cart#reviews");
+    assert.equal(scrollY, 220);
+    assert.deepEqual(applied, ["{post}", "{s}", "{post}"]);
+    assert.equal(requests.length, 2);
+    await traverse(-1);
+    assert.deepEqual(applied, ["{post}", "{s}", "{post}"]);
+    assert.equal(loc.hash, "");
+  });
+
+  it("restores a fragment made while the response was streaming", async () => {
+    const stream = streamResponse("http://app.example/search!");
+    responses.push(() => stream.response);
+    await click("#page");
+    stream.send("{head}");
+    await tick();
+    await fragment("#reviews");
+    stream.send("{tail}");
+    stream.end();
+    await tick();
+    responses.push(() =>
+      withUrl(patchResponse(["{cart}"]), "http://app.example/cart!?x=1"),
+    );
+    await click("#self");
+    responses.push(() =>
+      withUrl(patchResponse(["{get}"]), "http://app.example/search!"),
+    );
+    await traverse(-1);
+    assert.deepEqual(applied, [
+      "{head}",
+      "{tail}",
+      "{cart}",
+      "{head}",
+      "{tail}",
+    ]);
+    assert.equal(requests.length, 2);
+  });
+  it("keeps a posted document when a push replaces its forward fragments", async () => {
+    responses.push(() =>
+      withUrl(patchResponse(["{post}"]), "http://app.example/cart!"),
+    );
+    await submit("#post");
+    await fragment("#a");
+    await fragment("#b");
+    await traverse(-2);
+    responses.push(() =>
+      withUrl(patchResponse(["{s}"]), "http://app.example/search!"),
+    );
+    await click("#page");
+    await traverse(-1);
+    assert.deepEqual(applied, ["{post}", "{s}", "{post}"]);
+    assert.equal(requests.length, 2);
+  });
+
+  it("keeps a fragment's document when a read replaces its first entry", async () => {
+    responses.push(() =>
+      withUrl(patchResponse(["{s}"]), "http://app.example/search!"),
+    );
+    await click("#page");
+    await fragment("#reviews");
+    await traverse(-1);
+    responses.push(() =>
+      withUrl(patchResponse(["{new}"]), "http://app.example/search!"),
+    );
+    await click("#page");
+    await traverse(1);
+    await traverse(-1);
+    assert.deepEqual(applied, ["{s}", "{new}", "{s}", "{new}"]);
+    assert.equal(requests.length, 2);
+  });
+
+  it("fetches an unkeyed traversal to a different URL from a kept page", async () => {
+    responses.push(() =>
+      withUrl(patchResponse(["{s}"]), "http://app.example/search!"),
+    );
+    await click("#page");
+    history.pushState(null, "", "/api/x");
+    history.pushState(null, "", "/api/y");
+    responses.push(() =>
+      withUrl(patchResponse(["{x}"]), "http://app.example/api/x!"),
+    );
+    await traverse(-1);
+    assert.deepEqual(applied, ["{s}", "{x}"]);
+    assert.equal(loc.pathname, "/api/x");
+  });
+
   it("replays the entry a mutation landed on, as a browser restores it", async () => {
     responses.push(() =>
       withUrl(patchResponse(["{post}"]), "http://app.example/cart"),

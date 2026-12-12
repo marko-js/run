@@ -24,8 +24,8 @@ type Patch = (
 ];
 /** A navigation; its one letter names stay short in the router's bundle. */
 interface Navigation {
-  /** Pop: a history traversal's key of the entry it arrived at. */
-  p?: number;
+  /** Pop: the entry a traversal arrived at. */
+  p?: EntryState;
   /** Scroll: where a traversal's entry was when it was last shown. */
   s?: Scroll;
   /** Hash: the fragment the link, form action or traversed entry named. */
@@ -52,9 +52,9 @@ type Scroll = [x: number, y: number];
 /** The router's part of a history entry's state. */
 interface EntryState {
   /** Names the entry, so a traversal finds where it was scrolled. */
-  k?: number;
+  k: number;
   /** Names the document it shows, which a fragment entry shares with its page. */
-  d?: number;
+  d: number;
 }
 
 /**
@@ -67,10 +67,7 @@ declare const MARKO_RUN_PATCH_FILES: boolean | "add" | "remove";
 let patch: Patch | undefined;
 let routes: RegExp;
 let current: string;
-/** The key of the entry the page shows. */
-let entry: number;
-/** The document the page shows (`EntryState.d`): a form posted to its own URL shows another. */
-let doc: number;
+let entry: EntryState;
 /**
  * Where each entry was scrolled, kept in the session (as `$MR`) for a reload
  * or a traversal from another document.
@@ -91,13 +88,13 @@ let whole: unknown = 1;
  */
 let incomplete: unknown;
 /**
- * The last response of each entry that ended whole, replayed on a traversal
+ * The last response of each document that ended whole, replayed on a traversal
  * back to it as a back/forward cache would (memory only, as held shells are),
  * until the next mutation starts.
  */
 const kept = new Map<number, Response>();
 /** This document's entries in session order, as far as it knows them. */
-let order: number[];
+let order: EntryState[];
 /** The browser's own action under way (a resubmission, a fragment), let pass. */
 let native: unknown;
 /** Where the browser last reported the page scrolled, which a new fragment's
@@ -152,9 +149,9 @@ export function router(page: Patch, routePaths: RegExp) {
   }
   const { k = Math.random(), d = Math.random() } = getState();
   const scroll = scrolls[k];
-  doc = d;
-  setKey((entry = k));
-  order = [k];
+  entry = { k, d };
+  setEntry(entry);
+  order = [entry];
   // A reload or a traversal from another document returns to where it was,
   // again once the page has loaded.
   const restore = scroll && (active = { s: scroll });
@@ -174,17 +171,21 @@ export function router(page: Patch, routePaths: RegExp) {
 function onPopState() {
   if (native) return;
   const { k, d } = getState();
-  const pop = k || Math.random();
-  const scroll = scrolls[pop];
-  // A new fragment's entry gets its key here, pushed as the browser pushed
-  // it; the browser scrolls to it.
-  if (!k) push(setKey(pop));
-  // A new fragment while a navigation is under way (from app code it runs)
-  // is an entry of the page shown, whatever its URL, and never navigates.
-  if (
-    (current === documentOf(location) && (!d || d === doc)) ||
-    (!k && active?.x)
-  ) {
+  // A fragment during a navigation belongs to the page shown, even when
+  // app code changed the URL. An unkeyed entry elsewhere needs its own read.
+  const same =
+    (current === documentOf(location) && (!d || d === entry.d)) ||
+    (!k && active?.x);
+  const pop = (k && order.find((state) => state.k === k)) || {
+    k: k || Math.random(),
+    d: d || (same ? entry.d : Math.random()),
+  };
+  const scroll = scrolls[pop.k];
+  if (!k) {
+    setEntry(pop);
+    record(pop);
+  }
+  if (same) {
     // A traversal within the shown document stops a navigation that has not
     // committed; one that has is this document's, which streams on.
     if (k && !active?.c) {
@@ -195,7 +196,7 @@ function onPopState() {
     // The browser may scroll to a new fragment before its popstate (Firefox
     // does), so the entry it left keeps where the page was last reported.
     if (k) saveScroll();
-    else scrolls[entry] = [atX, atY];
+    else scrolls[entry.k] = [atX, atY];
     entry = pop;
     if (scroll) scrollTo(...scroll);
     // A traversal away cut the shown page's response: it loads in place again.
@@ -287,14 +288,13 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
   const replace = !body && url.href === location.href;
   // A POST may change every kept page even when no new page commits.
   if (body) kept.clear();
-  // A traversal to a kept entry replays its response and requests nothing.
-  const replay = nav.p && kept.get(nav.p);
+  // Fragment entries share a response, each with its own scroll position.
+  const replay = nav.p && kept.get(nav.p.d);
   // Marko's headers name the page's build and what it holds.
   const [headers, apply] = patch!(signal, replay);
   let response: Response;
   // The copy `apply` reads, which it leaves unread when it is no patch.
   let copy!: Response;
-  let key: number;
   // A 202 naming a location: run's answer to a redirect, which a GET follows.
   let redirect: string | URL | false | null;
   try {
@@ -339,9 +339,11 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
   // already moved the URL, so it returns to the shown entry (a link has no `p`).
   if ((response.status | 1) === 205) {
     nav.x = null;
-    const at = order.indexOf(nav.p!);
-    const back = order.indexOf(entry) - at;
-    if (~at && back) history.go(back);
+    if (nav.p) {
+      const at = order.indexOf(nav.p);
+      const back = order.indexOf(entry) - at;
+      if (~at && back) history.go(back);
+    }
     return;
   }
   // The page whose patch URL answered (`patch-url.ts`'s, inline), as a redirect within the
@@ -381,17 +383,16 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
       current = documentOf(target);
       saveScroll();
       if (nav.p) {
-        key = entry = nav.p;
-        doc = getState().d || Math.random();
+        entry = nav.p;
         if (current !== documentOf(location)) {
           history.replaceState(history.state, "", target.href);
         }
       } else {
-        // A replace keeps the shown entry, but not its kept response.
-        if (replace) kept.delete((key = entry));
-        else push((key = Math.random()));
+        const d = Math.random();
+        const next = { k: replace ? entry.k : d, d };
+        record(next, replace);
         history[replace ? "replaceState" : "pushState"](
-          { k: (entry = key), d: (doc = Math.random()) },
+          (entry = next),
           "",
           target.href,
         );
@@ -402,9 +403,9 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
     (_?: never) => {
       // Nothing is left to stop, and an abort now errors the kept response.
       nav.x = null;
-      // The most recently ended entries stay kept, ten at most.
-      kept.delete(key);
-      if (kept.set(key, response).size > 10)
+      // The most recently ended documents stay kept, ten at most.
+      kept.delete(entry.d);
+      if (kept.set(entry.d, response).size > 10)
         kept.delete(kept.keys().next().value!);
       scrollEntry(nav, (whole = 1));
     },
@@ -486,7 +487,7 @@ function toFragment(hash: string) {
   native = 1;
   location.replace(hash);
   native = 0;
-  setKey(entry);
+  setEntry(entry);
 }
 
 function hashTarget(hash: string) {
@@ -501,28 +502,28 @@ function hashTarget(hash: string) {
 
 // The shown entry's position, for a later traversal to it.
 function saveScroll() {
-  scrolls[entry] = [scrollX, scrollY];
+  scrolls[entry.k] = [scrollX, scrollY];
 }
 
-function getState(): EntryState {
+function getState(): Partial<EntryState> {
   const { state } = history;
   return state && typeof state === "object" ? state : {};
 }
 
-// Keys the shown entry, keeping the rest of its state.
-function setKey(k: number) {
-  const state = getState();
-  state.k = k;
-  state.d = doc;
-  history.replaceState(state, "");
-  return k;
+function setEntry(next: EntryState) {
+  history.replaceState(Object.assign(getState(), next), "");
 }
 
-// A push discards the entries ahead of the shown one, as the browser does,
-// and their kept responses (an unknown shown entry precedes every known one).
-function push(key: number) {
-  for (const gone of order.splice(order.indexOf(entry) + 1, Infinity, key)) {
-    kept.delete(gone);
+// A replace changes only the shown entry. A push discards the forward ones.
+// A fragment may still show the document of a replaced entry.
+function record(next: EntryState, replace?: boolean) {
+  const at = order.indexOf(entry);
+  if (replace) {
+    if (~at) order[at] = next;
+  } else if (!order.splice(at + 1, Infinity, next).length) return;
+  documents: for (const id of kept.keys()) {
+    for (const state of order) if (state.d === id) continue documents;
+    kept.delete(id);
   }
 }
 
