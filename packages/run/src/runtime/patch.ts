@@ -316,6 +316,7 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
             mode: "same-origin",
           },
         ));
+      if (signal.aborted) return;
       // A route of this origin patches as this navigation, which ran any mutation already.
       redirect = response.status === 202 && response.headers.get("location");
       if (!redirect) break;

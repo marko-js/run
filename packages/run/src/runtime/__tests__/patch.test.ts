@@ -2903,6 +2903,33 @@ describe("patch router", () => {
     assert.equal(requests[1]?.url, "http://app.example/api/x!");
   });
 
+  it("ignores a late 204 after another traversal superseded it", async () => {
+    responses.push(() =>
+      withUrl(patchResponse(["{s}"]), "http://app.example/search!"),
+    );
+    await click("#page");
+    await fragment("#reviews");
+    let release!: () => void;
+    responses.push(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = () =>
+            resolve(
+              withUrl(
+                new Response(null, { status: 204 }),
+                "http://app.example/cart!?x=1",
+              ),
+            );
+        }),
+    );
+    await traverse(-2);
+    await traverse(1);
+    release();
+    await tick();
+    assert.ok(!calls.some((call) => call.startsWith("go ")));
+    assert.equal(loc.href, "http://app.example/search");
+  });
+
   it("abandons a traversal once history returns to the page shown", async () => {
     responses.push(() =>
       withUrl(patchResponse(["{}"]), "http://app.example/search"),
