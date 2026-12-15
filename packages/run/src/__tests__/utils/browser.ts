@@ -31,11 +31,12 @@ export class BrowserPage {
   }
 
   async goto(href: string, options: GotoOptions = {}) {
-    await this.#navigate(
+    this.#pendingNavigation = this.#navigate(
       href,
       { headers: options.referer ? { referer: options.referer } : {} },
       options.onBodyReady,
     );
+    await this.#pendingNavigation;
   }
 
   fetch(href: string | URL, init?: RequestInit) {
@@ -169,7 +170,6 @@ export class BrowserPage {
     await captureInitial();
     await this.#checkAssets(window);
     await this.#settleScheduled();
-    this.#installDefaults(window);
   }
 
   #setupWindow(window: DOMWindow) {
@@ -207,23 +207,16 @@ export class BrowserPage {
         `${ev.error || `Error loading ${(ev.target as any)?.outerHTML}`}\n`,
       );
     });
-  }
 
-  // Let page handlers cancel the event before emulating browser navigation.
-  #installDefaults(window: DOMWindow) {
     window.addEventListener("submit", (ev) => {
-      if (ev.defaultPrevented) return;
-      ev.preventDefault();
       const form = ev.target as HTMLFormElement;
       const submitter = (ev as SubmitEvent).submitter;
-      this.#queueNavigation(() => this.#submitForm(form, submitter));
+      this.#queueNavigation(ev, () => this.#submitForm(form, submitter));
     });
     window.addEventListener("click", (ev) => {
-      if (ev.defaultPrevented) return;
       const anchor = (ev.target as Element).closest?.("a[href]");
       if (anchor) {
-        ev.preventDefault();
-        this.#queueNavigation(() =>
+        this.#queueNavigation(ev, () =>
           this.#navigate((anchor as HTMLAnchorElement).href, {
             headers: { referer: this.url() },
           }),
@@ -232,8 +225,10 @@ export class BrowserPage {
     });
   }
 
-  #queueNavigation(nav: () => Promise<unknown>) {
-    this.#pendingNavigation = this.#pendingNavigation.then(nav, nav);
+  #queueNavigation(event: Event, navigate: () => Promise<unknown>) {
+    // The router can still cancel this event later in the same dispatch.
+    const follow = () => (event.defaultPrevented ? undefined : navigate());
+    this.#pendingNavigation = this.#pendingNavigation.then(follow, follow);
   }
 
   async #submitForm(form: HTMLFormElement, submitter?: HTMLElement | null) {
