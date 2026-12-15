@@ -2743,6 +2743,26 @@ describe("patch router", () => {
     ]);
     assert.equal(requests.length, 2);
   });
+  it("keeps the previous scroll position after Forward and a push following a reload", async () => {
+    // The reloaded router knows the current entry. The browser also knows a forward entry.
+    entries.push({ url: "http://app.example/docs", state: { k: 9, d: 10 } });
+    const page = (path: string) =>
+      responses.push(() =>
+        withUrl(patchResponse(["{}"]), "http://app.example" + path),
+      );
+    scrollBy(700);
+    page("/docs");
+    await traverse(1);
+    page("/search");
+    await click("#page");
+    page("/docs");
+    await traverse(-1);
+    page("/cart?x=1");
+    await traverse(-1);
+    assert.equal(loc.pathname, "/cart");
+    assert.equal(scrollY, 700);
+  });
+
   it("keeps a posted document when a push replaces its forward fragments", async () => {
     responses.push(() =>
       withUrl(patchResponse(["{post}"]), "http://app.example/cart!"),

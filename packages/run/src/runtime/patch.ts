@@ -527,7 +527,8 @@ function record(next: EntryState, replace?: boolean) {
   } else {
     const gone = order.splice(at + 1, Infinity, next);
     if (!gone.length) return;
-    for (const state of gone) delete scrolls[state.k];
+    // After a reload, a Forward traversal can leave known entries behind the current one.
+    if (~at) for (const state of gone) delete scrolls[state.k];
   }
   for (const id of kept.keys()) if (!findEntry("d", id)) kept.delete(id);
 }
