@@ -2643,33 +2643,6 @@ describe("patch router", () => {
     assert.deepEqual(replays, [undefined, undefined, 1]);
   });
 
-  // A sign-out may change what every kept page showed.
-  it("fetches a traversal again after a POST sign-out that redirected", async () => {
-    dom.window.document.body.insertAdjacentHTML(
-      "beforeend",
-      `<form id=leave method=post action="/docs"><button>o</button></form>`,
-    );
-    responses.push(() =>
-      withUrl(patchResponse(["{account}"]), "http://app.example/search"),
-    );
-    await click("#page");
-    responses.push(() =>
-      Object.defineProperty(
-        withUrl(patchResponse(["{home}"]), "http://app.example/!"),
-        "redirected",
-        { value: true },
-      ),
-    );
-    await submit("#leave");
-    responses.push(() =>
-      withUrl(patchResponse(["{signed-out}"]), "http://app.example/search"),
-    );
-    await traverse(-1);
-    assert.equal(requests.length, 3);
-    assert.equal(requests[2].method, "GET");
-    assert.deepEqual(applied, ["{account}", "{home}", "{signed-out}"]);
-  });
-
   it("goes back to the page a form posted from at the same URL", async () => {
     dom.window.document.body.insertAdjacentHTML(
       "beforeend",
@@ -2872,23 +2845,46 @@ describe("patch router", () => {
     });
   }
 
-  it("drops every kept response once a mutation's page commits", async () => {
-    responses.push(() =>
-      withUrl(patchResponse(["{s}"]), "http://app.example/search"),
-    );
-    await click("#page");
-    // A logout, say: what the kept pages showed is gone with it.
-    responses.push(() =>
-      withUrl(patchResponse(["{post}"]), "http://app.example/cart"),
-    );
-    await submit("#post");
-    responses.push(() =>
-      withUrl(patchResponse(["{fresh}"]), "http://app.example/search"),
-    );
-    await traverse(-1);
-    assert.equal(requests.length, 3);
-    assert.deepEqual(applied, ["{s}", "{post}", "{fresh}"]);
-  });
+  for (const outcome of [
+    "direct response",
+    "fetch redirect",
+    "in-band redirect",
+  ]) {
+    it(`restores both sides of a POST on Back and Forward (${outcome})`, async () => {
+      responses.push(() =>
+        withUrl(patchResponse(["{list}"]), "http://app.example/search!"),
+      );
+      await click("#page");
+      scrollBy(320);
+      if (outcome === "in-band redirect") {
+        responses.push(() => withUrl(inBand("/"), "http://app.example/cart!"));
+      }
+      responses.push(() => {
+        const result = withUrl(
+          patchResponse(["{saved}"]),
+          outcome === "direct response"
+            ? "http://app.example/cart!"
+            : "http://app.example/!",
+        );
+        return outcome === "fetch redirect"
+          ? Object.defineProperty(result, "redirected", { value: true })
+          : result;
+      });
+      await submit("#post");
+      scrollBy(70);
+      await traverse(-1);
+      assert.equal(scrollY, 320);
+      await traverse(1);
+      assert.equal(scrollY, 70);
+      assert.deepEqual(
+        requests.map((request) => request.method),
+        outcome === "in-band redirect"
+          ? ["GET", "POST", "GET"]
+          : ["GET", "POST"],
+      );
+      assert.deepEqual(applied, ["{list}", "{saved}", "{list}", "{saved}"]);
+    });
+  }
 
   it("fetches a traversal to an entry it did not keep whole", async () => {
     // The document's own entry was never a response.

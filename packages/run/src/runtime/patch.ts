@@ -87,10 +87,7 @@ let whole: unknown = 1;
  * prompt keep it through the load, each navigation from it loads a document.
  */
 let incomplete: unknown;
-/**
- * Back and Forward can replay up to ten complete responses from memory.
- * A POST clears earlier responses when it commits or the router follows its redirect.
- */
+/** Back and Forward can replay up to ten complete responses, including form results. */
 const kept = new Map<number, Response>();
 /** This document's entries in session order, as far as it knows them. */
 let order: EntryState[];
@@ -175,7 +172,7 @@ function onPopState() {
   const same =
     (current === documentOf(location) && (!d || d === entry.d)) ||
     (!k && active?.x);
-  const pop = (k && findEntry("k", k)) || {
+  const pop = order.find((state) => state.k === k) || {
     k: k || Math.random(),
     d: d || (same ? entry.d : Math.random()),
   };
@@ -320,7 +317,6 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
       redirect = new URL(redirect, response.url);
       if (redirect.origin !== location.origin || !isRoute(redirect) || !--hops)
         break;
-      if (body) kept.clear();
       url = redirect;
       // A location naming no fragment keeps the navigation's, as a fetch's redirect does.
       nav.h = redirect.hash || nav.h;
@@ -378,7 +374,6 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
       nav.b?.blur();
       whole = 0;
       nav.c = 1;
-      if (body) kept.clear();
       current = documentOf(target);
       saveScroll();
       if (nav.p) {
@@ -509,10 +504,6 @@ function getState(): Partial<EntryState> {
   return state && typeof state === "object" ? state : {};
 }
 
-function findEntry(by: keyof EntryState, id: number) {
-  for (const state of order) if (state[by] === id) return state;
-}
-
 function setEntry(next: EntryState) {
   history.replaceState(Object.assign(getState(), next), "");
 }
@@ -529,7 +520,8 @@ function record(next: EntryState, replace?: boolean) {
     // After a reload, a Forward traversal can leave known entries behind the current one.
     if (~at) for (const state of gone) delete scrolls[state.k];
   }
-  for (const id of kept.keys()) if (!findEntry("d", id)) kept.delete(id);
+  for (const id of kept.keys())
+    if (!order.some((state) => state.d === id)) kept.delete(id);
 }
 
 // The browser's own submission, past this router once.
