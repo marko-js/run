@@ -286,8 +286,6 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
   const { signal } = (nav.x = new AbortController());
   // A read of the URL shown replaces its entry, as a browser does.
   const replace = !body && url.href === location.href;
-  // A POST may change every kept page even when no new page commits.
-  if (body) kept.clear();
   // Fragment entries share a response, each with its own scroll position.
   const replay = nav.p && kept.get(nav.p.d);
   // Marko's headers name the page's build and what it holds.
@@ -323,6 +321,7 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
       redirect = new URL(redirect, response.url);
       if (redirect.origin !== location.origin || !isRoute(redirect) || !--hops)
         break;
+      if (body) kept.clear();
       url = redirect;
       // A location naming no fragment keeps the navigation's, as a fetch's redirect does.
       nav.h = redirect.hash || nav.h;
@@ -380,6 +379,7 @@ async function navigate(url: URL | Location, nav: Navigation, body?: BodyInit) {
       nav.b?.blur();
       whole = 0;
       nav.c = 1;
+      if (body) kept.clear();
       current = documentOf(target);
       saveScroll();
       if (nav.p) {

@@ -2834,6 +2834,7 @@ describe("patch router", () => {
   });
 
   for (const [outcome, answer] of [
+    ["answers an empty 500", () => new Response(null, { status: 500 })],
     ["answers 204", () => new Response(null, { status: 204 })],
     ["answers 205", () => new Response(null, { status: 205 })],
     ["is still pending", () => new Promise<Response>(() => {})],
@@ -2849,7 +2850,7 @@ describe("patch router", () => {
         }),
     ],
   ] as const) {
-    it(`fetches Back again when a POST ${outcome}`, async () => {
+    it(`reuses the previous entry on Back when a POST ${outcome}`, async () => {
       responses.push(() =>
         withUrl(patchResponse(["{old}"]), "http://app.example/search!"),
       );
@@ -2866,8 +2867,8 @@ describe("patch router", () => {
         withUrl(patchResponse(["{fresh}"]), "http://app.example/search!"),
       );
       await traverse(-1);
-      assert.equal(requests.length, 4);
-      assert.deepEqual(applied, ["{old}", "{cart}", "{fresh}"]);
+      assert.equal(requests.length, 3);
+      assert.deepEqual(applied, ["{old}", "{cart}", "{old}"]);
     });
   }
 
