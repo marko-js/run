@@ -95,8 +95,8 @@ const body = (text) => ({ async *[Symbol.asyncIterator]() { yield text; } });
 const at = ({ url }) => url.pathname + url.search;
 export default {
   render: (input) => body("<doc " + at(input.$global) + ">"),
-  patch: (input, headers) =>
-    body("b\\n" + JSON.stringify([at(input.$global), headers.get("x-marko-patch")]) + "\\n"),
+  patch: (input, headers, method) =>
+    body("b\\n" + JSON.stringify([at(input.$global), headers.get("x-marko-patch"), ...(method === "POST" ? [method] : [])]) + "\\n"),
 };
 `;
 const markoPatch = `
@@ -374,6 +374,11 @@ describe("patch requests", () => {
       await response.text(),
       "http://test/echo?x=1 http://test/echo?x=1",
     );
+  });
+
+  it("passes the method to a page rendering a POST result", async () => {
+    const response = await sendPatch("/contact!", { method: "POST" });
+    assert.equal(await response.text(), 'b\n["/contact","b;","POST"]\n');
   });
 
   it("answers a POST's redirect in-band, within the origin or elsewhere", async () => {

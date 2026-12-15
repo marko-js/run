@@ -220,6 +220,7 @@ export function createContext(
         ? (template as PatchTemplate<typeof template>).patch(
             renderInput,
             request.headers,
+            request.method,
           )
         : template.render(renderInput);
 
@@ -386,6 +387,7 @@ type PatchTemplate<T extends Marko.Template<any>> = T & {
   patch: (
     input: Parameters<T["render"]>[0],
     headers?: Headers,
+    method?: string,
   ) => ReturnType<T["render"]>;
 };
 
