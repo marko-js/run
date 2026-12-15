@@ -169,6 +169,7 @@ export class BrowserPage {
     await captureInitial();
     await this.#checkAssets(window);
     await this.#settleScheduled();
+    this.#installDefaults(window);
   }
 
   #setupWindow(window: DOMWindow) {
@@ -206,7 +207,10 @@ export class BrowserPage {
         `${ev.error || `Error loading ${(ev.target as any)?.outerHTML}`}\n`,
       );
     });
+  }
 
+  // Let page handlers cancel the event before emulating browser navigation.
+  #installDefaults(window: DOMWindow) {
     window.addEventListener("submit", (ev) => {
       if (ev.defaultPrevented) return;
       ev.preventDefault();
