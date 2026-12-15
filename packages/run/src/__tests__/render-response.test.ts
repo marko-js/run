@@ -72,17 +72,13 @@ describe("Context Render", () => {
   describe("in a patch build", () => {
     // The app template, and marko's `patchResponseHeaders` as it answers.
     const app = { patch: async function* () {} };
-    const markoHeaders = (
-      _kind: "patch" | "stale",
-      headers: Headers,
-      response: Headers,
-    ) => {
+    const markoHeaders = (_kind: "patch" | "stale", response: Headers) => {
       const added: Record<string, string> = {
         "content-type": "text/javascript;charset=UTF-8",
       };
       if (!response.get("cache-control")) {
         added["cache-control"] = "private, no-store";
-      } else if (headers.get("x-marko-patch")?.slice(3)) {
+      } else {
         const vary = response.get("vary");
         added.vary = vary ? vary + ", x-marko-patch" : "x-marko-patch";
       }
@@ -323,11 +319,10 @@ describe("Context Render", () => {
       response.headers.set("vary", "cookie");
       assert.equal(patchResponseFor(response, patchRequest()), response);
       assert.equal(response.headers.get("cache-control"), "public, max-age=60");
-      assert.equal(response.headers.get("vary"), "cookie");
+      assert.equal(response.headers.get("vary"), "cookie, x-marko-patch");
     });
 
-    // Its body is for the shells one page held.
-    it("should vary a cached patch on its header once the request holds shells", () => {
+    it("should preserve the route’s vary when the request holds shells", () => {
       for (const [route, vary] of [
         [null, "x-marko-patch"],
         ["cookie", "cookie, x-marko-patch"],

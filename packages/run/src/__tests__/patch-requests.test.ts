@@ -107,7 +107,7 @@ export function patchRequestKind(headers) {
   const value = headers.get("x-marko-patch");
   return value == null || value.startsWith("b;") ? "patch" : "stale";
 }
-export function patchResponseHeaders(kind, headers, response = new Headers()) {
+export function patchResponseHeaders(kind, response = new Headers()) {
   if (kind === "stale") return { "cache-control": "no-store" };
   const added = {
     "content-type": "text/javascript",
@@ -115,7 +115,7 @@ export function patchResponseHeaders(kind, headers, response = new Headers()) {
   };
   if (!response.get("cache-control")) {
     added["cache-control"] = "private, no-store";
-  } else if (headers.get("x-marko-patch")?.slice(2)) {
+  } else {
     const vary = response.get("vary");
     if (!vary) added.vary = "x-marko-patch";
     else if (!/x-marko-patch/i.test(vary)) added.vary = vary + ", x-marko-patch";
@@ -321,18 +321,17 @@ describe("patch requests", () => {
     }
   });
 
-  // Middleware replaces the page's `vary`; the token's is added after it.
-  it("caches a patch as its route caches its page, varying on the header once it holds shells", async () => {
-    for (const [header, vary] of [
-      ["b;", "accept-language"],
-      ["b;CxU", "accept-language, x-marko-patch"],
-    ] as const) {
+  it("varies cacheable responses on the patch header even before the page requests a shell", async () => {
+    for (const header of ["b;", "b;CxU"]) {
       const response = await send("/cached!", {
         headers: { "x-marko-patch": header },
       });
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("cache-control"), "public, max-age=60");
-      assert.equal(response.headers.get("vary"), vary);
+      assert.equal(
+        response.headers.get("vary"),
+        "accept-language, x-marko-patch",
+      );
     }
   });
 

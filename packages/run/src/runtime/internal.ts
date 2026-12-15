@@ -294,7 +294,6 @@ export function patchResponse(
   patchKind: PatchRequestKind,
   patchResponseHeaders: (
     kind: PatchRequestKind,
-    headers: Headers,
     response: Headers,
   ) => Record<string, string>,
 ) {
@@ -306,11 +305,7 @@ export function patchResponse(
     return redirect;
   }
   response = redirect || response;
-  const added = patchResponseHeaders(
-    patchKind,
-    request.headers,
-    response.headers,
-  );
+  const added = patchResponseHeaders(patchKind, response.headers);
   for (const name in added) {
     if (name === "content-type") continue;
     try {

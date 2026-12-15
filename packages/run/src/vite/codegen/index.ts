@@ -487,7 +487,7 @@ function match_internal(method, pathname) {
         "\tconst { pathname } = url;",
         `\treturn invoke_internal(match_internal(request.method, ${trimmedPathname}), request, platform, url);`,
         "}",
-        "if (patchKind === PatchRequestKind.Stale) return new Response(null, { status: 412, headers: patchResponseHeaders(patchKind, request.headers) });",
+        "if (patchKind === PatchRequestKind.Stale) return new Response(null, { status: 412, headers: patchResponseHeaders(patchKind) });",
         "// Handlers read a patch's URL as its page's document's.",
         "url.pathname = page;",
         "request = new Request(url, request);",

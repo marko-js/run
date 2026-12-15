@@ -72,7 +72,7 @@ export async function invoke(route, request, platform, url) {
 		const { pathname } = url;
 		return invoke_internal(match_internal(request.method, pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname), request, platform, url);
 	}
-	if (patchKind === PatchRequestKind.Stale) return new Response(null, { status: 412, headers: patchResponseHeaders(patchKind, request.headers) });
+	if (patchKind === PatchRequestKind.Stale) return new Response(null, { status: 412, headers: patchResponseHeaders(patchKind) });
 	// Handlers read a patch's URL as its page's document's.
 	url.pathname = page;
 	request = new Request(url, request);
