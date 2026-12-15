@@ -88,9 +88,8 @@ let whole: unknown = 1;
  */
 let incomplete: unknown;
 /**
- * The last response of each document that ended whole, replayed on a traversal
- * back to it as a back/forward cache would (memory only, as held shells are),
- * until the next mutation starts.
+ * Back and Forward can replay up to ten complete responses from memory.
+ * A POST clears earlier responses when it commits or the router follows its redirect.
  */
 const kept = new Map<number, Response>();
 /** This document's entries in session order, as far as it knows them. */
