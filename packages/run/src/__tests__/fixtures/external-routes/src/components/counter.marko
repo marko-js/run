@@ -1,10 +1,12 @@
+import step from "data:text/javascript,export default 1"
+
 class {
   declare state: { count: number };
   onCreate() {
     this.state = { count: 0 };
   }
   handleIncrement() {
-    this.state.count++;
+    this.state.count += step;
   }
 }
 
