@@ -59,7 +59,7 @@ async function getHTML(settle = true) {
   )
     .replaceAll(process.cwd(), "")
     .replaceAll(root, "")
-    .replace(/-[a-z0-9_]+(\.\w+)/gi, "-[hash]$1")
+    .replace(/-(?:[\w-]{8}|[a-z0-9_]+)(\.\w+)/gi, "-[hash]$1")
     .replace(/\/_[\w-]{8}(\.\w+)/g, "/_[hash]$1")
     .replace(/:(\d{4,})/g, ":9999")
     .replace(

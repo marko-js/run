@@ -1,0 +1,1 @@
+throw {"message":"Public file /hello! is served at a path ending in `!`, which a patch build's patch URLs end in. Rename it, or turn off `patches`.","stack":"    at [Normalized Error Stack]"}

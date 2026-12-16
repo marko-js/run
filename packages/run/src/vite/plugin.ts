@@ -17,7 +17,15 @@ import {
 
 import { prepareError } from "../adapter/utils";
 import {
+  filePagePath,
+  patchFilePath,
+  patchPathname,
+} from "../runtime/patch-url";
+import {
+  type PatchApp,
+  patchPages,
   renderMiddleware,
+  renderPatchApp,
   renderRouteEntry,
   renderRouter,
   renderRouteTemplate,
@@ -26,6 +34,7 @@ import {
 import {
   httpVerbs,
   markoRunFilePrefix,
+  patchAppFilename,
   RoutableFileTypes,
   virtualFilePrefix,
 } from "./constants";
@@ -47,12 +56,13 @@ import {
   getExternalPluginOptions,
   setExternalPluginOptions,
 } from "./utils/config";
-import { normalizePath } from "./utils/fs";
+import { normalizePath, readUrlPaths } from "./utils/fs";
 import {
   findHrefReplacements,
   type HrefReplacements,
 } from "./utils/href-replace";
 import { logRoutesTable } from "./utils/log";
+import { assertPatchPaths } from "./utils/patch-checks";
 import { getRouteVirtualFileName } from "./utils/route";
 
 const debug = createDebug("@marko/run");
@@ -75,6 +85,7 @@ export default function markoRun(options: Options = {}): Plugin[] {
   const markoVitePluginOptions: MarkoViteOptions = {};
 
   let root: string;
+  let resolvedConfig: ResolvedConfig;
   let resolvedRoutesDir: string;
   let entryFilesDir: string;
   let entryFilesDirPosix: string;
@@ -93,6 +104,9 @@ export default function markoRun(options: Options = {}): Plugin[] {
   let routes: BuiltRoutes;
   let entryTemplates = new Set<string>();
   let entryTemplateImporters = new Set<string>();
+  let patchApp: PatchApp | undefined;
+  // Whether the adapter's host has each page's patch as a file (a static build).
+  let patchFiles = false;
   let typesFile: string | undefined;
   let runtimeInclude: string | undefined;
 
@@ -227,9 +241,21 @@ export default function markoRun(options: Options = {}): Plugin[] {
         virtualFiles.clear();
         entryTemplates = new Set();
         entryTemplateImporters = new Set();
+        if (opts.patches) {
+          patchApp = {
+            filePath: path.join(entryFilesDir, patchAppFilename),
+            pages: patchPages(routes),
+            // A URL base names where assets are, not pages.
+            base: resolvedConfig.base.startsWith("/")
+              ? resolvedConfig.base
+              : "/",
+            files: patchFiles,
+          };
+          entryTemplates.add(normalizePath(patchApp.filePath));
+        }
 
         for (const route of routes.list) {
-          if (route.templateFilePath) {
+          if (route.templateFilePath && !patchApp) {
             entryTemplates.add(normalizePath(route.templateFilePath));
           }
           for (const middleware of route.middleware) {
@@ -245,7 +271,7 @@ export default function markoRun(options: Options = {}): Plugin[] {
           );
         }
         for (const route of Object.values(routes.special) as Route[]) {
-          if (route.templateFilePath) {
+          if (route.templateFilePath && !patchApp) {
             entryTemplates.add(normalizePath(route.templateFilePath));
           }
         }
@@ -285,6 +311,10 @@ export default function markoRun(options: Options = {}): Plugin[] {
       route,
       await getMarkoApiForRoute(context, route),
     );
+    writeTemplate(filePath, source);
+  }
+
+  function writeTemplate(filePath: string, source: string) {
     const previous = writtenEntryTemplates.get(filePath);
     if (fs.mkdirSync(entryFilesDir, { recursive: true })) {
       // Keeps the folder out of git, as a dev server leaves it behind.
@@ -336,17 +366,35 @@ export default function markoRun(options: Options = {}): Plugin[] {
             }
           }
 
-          if (route.templateFilePath) {
+          if (route.templateFilePath && !patchApp) {
             await writeEntryTemplate(context, route);
           }
 
           virtualFiles.set(
             path.posix.join(root, getRouteVirtualFileName(route)),
-            renderRouteEntry(route, root),
+            renderRouteEntry(route, root, patchApp),
           );
         }
         for (const route of Object.values(routes.special) as Route[]) {
-          await writeEntryTemplate(context, route);
+          if (!patchApp) await writeEntryTemplate(context, route);
+        }
+        if (patchApp) {
+          // The app template is a tags template; a class-API layout cannot
+          // compose into it and marko's error would not name the cause.
+          for (const route of routes.list) {
+            if (
+              route.page &&
+              (await getMarkoApiForRoute(context, route)) === "class"
+            ) {
+              throw new Error(
+                `Route ${route.key} has a class API layout (${path.relative(root, route.layouts[0].filePath)}); patches pages need tags API layouts.`,
+              );
+            }
+          }
+          if (!patchFiles) {
+            assertPatchPaths(routes, readUrlPaths(resolvedConfig.publicDir));
+          }
+          writeTemplate(patchApp.filePath, renderPatchApp(routes, patchApp));
         }
         // A removed page's template may be cached as empty, so it counts as
         // changed if the page returns.
@@ -376,9 +424,13 @@ export default function markoRun(options: Options = {}): Plugin[] {
 
         virtualFiles.set(
           path.posix.join(root, ROUTER_FILENAME),
-          renderRouter(routes, root, runtimeInclude, {
-            trailingSlashes,
-          }),
+          renderRouter(
+            routes,
+            root,
+            runtimeInclude,
+            { trailingSlashes },
+            patchApp,
+          ),
         );
 
         await writeTypesFile(routes);
@@ -444,6 +496,7 @@ export default function markoRun(options: Options = {}): Plugin[] {
         markoVitePluginOptions.translator = opts.translator;
         markoVitePluginOptions.runtimeId = opts.runtimeId;
         markoVitePluginOptions.basePathVar = opts.basePathVar;
+        markoVitePluginOptions.patches = opts.patches;
         markoVitePluginOptions.isEntry = (importee, importer) => {
           return (
             entryTemplates.has(importee) ||
@@ -513,6 +566,13 @@ export default function markoRun(options: Options = {}): Plugin[] {
           pluginConfig.define["process.env.NODE_ENV"] ??= "'production'";
         }
 
+        if (opts.patches) {
+          // The router requests run's patch URLs, unless the adapter's host has each page's patch as a file.
+          pluginConfig.define ??= {};
+          pluginConfig.define.MARKO_RUN_PATCH_FILES ??= "false";
+          patchFiles = pluginConfig.define.MARKO_RUN_PATCH_FILES !== "false";
+        }
+
         return setExternalPluginOptions(pluginConfig, opts);
       },
       configEnvironment(name, envConfig, env) {
@@ -580,6 +640,7 @@ export default function markoRun(options: Options = {}): Plugin[] {
         };
       },
       configResolved(config) {
+        resolvedConfig = config;
         const { ssr, client } = config.environments;
         entryFilesDir = path.join(
           root,
@@ -924,7 +985,12 @@ export default function markoRun(options: Options = {}): Plugin[] {
           await emitRoutes();
         } else if (this.environment.name === "client") {
           clientBuilt = true;
-          logRoutesTable(routes, [...externalRoutes.values()], bundle);
+          logRoutesTable(
+            routes,
+            [...externalRoutes.values()],
+            bundle,
+            patchApp?.filePath,
+          );
         }
       },
       async closeBundle() {
@@ -944,6 +1010,11 @@ export default function markoRun(options: Options = {}): Plugin[] {
               config: this.environment.config,
               builtEntries,
               sourceEntries,
+              patches: patchApp && {
+                patchPathname,
+                patchFilePath,
+                filePagePath,
+              },
             });
           }
         }
