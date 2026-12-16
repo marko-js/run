@@ -7,6 +7,7 @@ export type {
   HttpVerb,
   Options,
   PackageData,
+  PatchUrls,
   PathInfo,
   RoutableFile,
   RoutableFileType,

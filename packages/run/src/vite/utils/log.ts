@@ -5,7 +5,13 @@ import format from "human-format";
 import kleur from "kleur";
 import type { Rolldown } from "vite";
 
-import type { BuiltRoutes, ExternalRoutes, HttpVerb, Route } from "../types";
+import type {
+  BuiltRoutes,
+  ExternalRoutes,
+  HttpVerb,
+  RoutableFile,
+  Route,
+} from "../types";
 import { getUniqueSortedVerbs, getVerbs } from "./route";
 
 const HttpVerbColors = {
@@ -23,8 +29,16 @@ export function logRoutesTable(
   routes: BuiltRoutes,
   externalRoutes: ExternalRoutes[],
   bundle: Rolldown.OutputBundle,
+  patchApp?: string,
 ) {
   const getRouteSize = createRouteSizer(bundle);
+  // A patch page first loads the app and the layouts and page it picks.
+  const getPageSize = (route: Route) =>
+    prettySize(
+      (patchApp
+        ? getRouteSize(patchApp, [...route.layouts, route.page!])
+        : getRouteSize(route.templateFilePath)) || [0, 0],
+    );
   const hasMiddleware = routes.list.some((route) => route.middleware.length);
   const hasMeta = routes.list.some((route) => route.meta);
 
@@ -65,7 +79,7 @@ export function logRoutesTable(
       if (route.page && (verb === "get" || verb === "head")) {
         entryType.push(kleur.yellow("page"));
         if (verb === "get") {
-          size = prettySize(getRouteSize(route.templateFilePath) || [0, 0]);
+          size = getPageSize(route);
         }
       }
 
@@ -96,7 +110,7 @@ export function logRoutesTable(
     hasMiddleware && row.push("");
     hasMeta && row.push("");
 
-    row.push(prettySize(getRouteSize(route.templateFilePath) || [0, 0]));
+    row.push(getPageSize(route));
 
     table.push(row);
   }
@@ -147,23 +161,30 @@ export function logRoutesTable(
   console.log(table.toString());
 }
 
-/** Sizes a route's entry with all it imports, measuring shared chunks once. */
+/** Sizes a route's entry, and files it loads, with all they import, measuring shared chunks once. */
 function createRouteSizer(bundle: Rolldown.OutputBundle) {
   const entries = new Map<string | null, string>();
   const sizes = new Map<string, [number, number]>();
   for (const [fileName, chunk] of Object.entries(bundle)) {
-    if (chunk.type === "chunk" && chunk.isEntry) {
+    if (chunk.type === "chunk" && (chunk.isEntry || chunk.isDynamicEntry)) {
       entries.set(chunk.facadeModuleId, fileName);
     }
   }
 
-  return (filePath: string | undefined): [number, number] | undefined => {
+  return (
+    filePath: string | undefined,
+    loads: RoutableFile[] = [],
+  ): [number, number] | undefined => {
     const entry = entries.get(`${filePath}.html`);
     if (!entry) return;
 
     let bytes = 0;
     let compBytes = 0;
     const files = new Set([entry]);
+    for (const file of loads) {
+      const loaded = entries.get(file.filePath);
+      if (loaded) files.add(loaded);
+    }
     for (const fileName of files) {
       const chunk = bundle[fileName];
       if (chunk?.type !== "chunk") continue;

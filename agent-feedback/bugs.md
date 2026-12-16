@@ -307,3 +307,33 @@ The worker rebuilds its plugin list with `plugins.push(...plugin())` — called 
 `packages/run/src/vite/codegen/index.ts` › `renderRouteTypeInfo` | 2026-11-17 | impact:low | effort:low
 
 `renderRouteTypeInfo` runs each route file's path through `stripTsExtension`, so `.marko-run/routes.d.ts` writes `typeof import("../src/routes/+handler")` and `declare module "../src/routes/+handler"`. Under `"module": "nodenext"` TypeScript rejects those with `TS2835: Relative import paths need explicit file extensions`, and the route files lose their `Run` types; `"moduleResolution": "bundler"` accepts them, which is why the docs recommend it. Emitting the `.js` form (`../src/routes/+handler.js`), which both resolutions map back to the `.ts` source, would let `nodenext` apps use the generated types too; check that the `declare module` augmentations still apply once their specifiers change.
+
+## Announce a patched navigation to assistive technology
+
+`packages/run/src/runtime/patch.ts` › `navigate` | 2026-12-18 | impact:med | effort:med
+
+A document load makes a screen reader announce the new page. A patched navigation keeps the document: `navigate` blurs the element that started it and records the history entry, and `scrollEntry` focuses an `[autofocus]` control, but nothing in the router tells assistive technology that the page changed, and the file holds no live region. A screen reader user who follows a link hears nothing. Suggested direction: when a patch commits a new history entry, announce the new `document.title` through a visually hidden `aria-live="polite"` element the router creates on first use, or move focus to the page's main heading; measure the router's bytes for each and check the result in NVDA, VoiceOver and JAWS before choosing.
+
+## Give page code the previous URL after a patched navigation
+
+`packages/run/src/runtime/patch.ts` › `navigate` | 2026-12-18 | impact:low | effort:low
+
+`document.referrer` is fixed when a document loads, so after any number of patched navigations it still names the page that led to the first document. Page code that reads it on each view, such as an analytics script, reports the same referrer for every page. The property cannot be assigned. Suggested direction: decide whether the router should expose the URL it navigated from where a page's script can read it, or whether pages should read the `Referer` request header on the server, which a patch request carries as a document request does.
+
+## Follow a `Refresh` response header on a patch response
+
+`packages/run/src/runtime/patch.ts` › `navigate` | 2026-12-18 | impact:low | effort:low
+
+A browser that loads a document answered with `Refresh: 5; url=/next` goes to that URL after the delay. `navigate` reads a patch response's status, URL and body and never reads `Refresh`, so a handler that relies on it, such as a "redirecting in five seconds" page, stays where it is under `patches`. Suggested direction: after a patch commits, read `response.headers.get("refresh")` and schedule a navigation to its URL that the next navigation cancels, or treat a response carrying the header as one the browser loads as a document.
+
+## Send a link's `ping` when the router handles its click
+
+`packages/run/src/runtime/patch.ts` › `onClick` | 2026-12-18 | impact:low | effort:low
+
+Following a hyperlink with a `ping` attribute makes the browser post to each URL it lists. `onClick` calls `preventDefault()` and requests the patch itself, so the browser never follows the link and no ping is sent. Suggested direction: leave a link that has `ping` to the browser, as `download` and `rel="external"` links already are, which costs one attribute check; sending the pings from the router would need the `text/ping` request the browser builds.
+
+## Apply `<base target>` when deciding whether the router handles a link or form
+
+`packages/run/src/runtime/patch.ts` › `isSelfTarget` | 2026-12-18 | impact:low | effort:low
+
+`isSelfTarget` reads the element's own `target` and the submitter's `formtarget`. A document with `<base target="_blank">`, or a named browsing context there, makes the browser open every link and form without its own `target` in that context, while the router patches them in place. Suggested direction: when the element names no target, fall back to the `target` of the document's first `<base>` that has one, and measure the bytes it adds to the router.

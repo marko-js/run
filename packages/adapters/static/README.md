@@ -48,3 +48,5 @@ Each crawled page is written to an HTML file named after its path, following the
 | `RewriteWith`               | `about/index.html`                                       |
 
 Hosts that serve `/about` from `about/index.html` but do not map extensionless paths to `.html` files call for `RedirectWith` or `RewriteWith`.
+
+With the experimental `patches` option, each page's patch is written beside its HTML file, named the same with `.js` for `.html`: `about.js`, or `about/index.js`.

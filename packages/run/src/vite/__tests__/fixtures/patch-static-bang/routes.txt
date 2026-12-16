@@ -1,0 +1,7 @@
++page.marko
+/about
+  +page.marko
+/`sw.js`
+  +handler.ts { "verbs": ["get"] }
+/api
+  +handler.ts { "verbs": ["put"] }

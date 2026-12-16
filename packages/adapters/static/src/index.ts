@@ -63,6 +63,27 @@ export default function staticAdapter(options: Options = {}): Adapter {
       return (markoRunOptions = options);
     },
 
+    viteConfig() {
+      // The router requests each page's patch as the file the crawler writes beside its
+      // HTML, at the path the trailing-slash policy leaves (a host has no redirect).
+      if (adapterConfig.isBuild && markoRunOptions.patches) {
+        const { trailingSlashes } = markoRunOptions;
+        return {
+          define: {
+            MARKO_RUN_PATCH_FILES:
+              trailingSlashes === "Ignore"
+                ? "true"
+                : JSON.stringify(
+                    trailingSlashes === "RedirectWith" ||
+                      trailingSlashes === "RewriteWith"
+                      ? "add"
+                      : "remove",
+                  ),
+          },
+        };
+      }
+    },
+
     getEntryFile() {
       return defaultEntry;
     },
@@ -120,7 +141,7 @@ export default function staticAdapter(options: Options = {}): Adapter {
       });
     },
 
-    async buildEnd({ config, routes, builtEntries, sourceEntries }) {
+    async buildEnd({ config, routes, builtEntries, sourceEntries, patches }) {
       const publicDir = path.resolve(config.root, config.build.outDir);
       if (
         builtEntries.some((entry) => entry.startsWith(publicDir + path.sep))
@@ -172,6 +193,8 @@ export default function staticAdapter(options: Options = {}): Adapter {
               ? "404" + (trailingSlash ? "/" : "")
               : undefined,
             trailingSlash: canonicalTrailingSlash,
+            patches,
+            publicDir: config.publicDir,
           },
         );
         await crawler.crawl(pathsToVisit);
@@ -194,6 +217,8 @@ export default function staticAdapter(options: Options = {}): Adapter {
               ? "404" + (trailingSlash ? "/" : "")
               : undefined,
             trailingSlash: canonicalTrailingSlash,
+            patches,
+            publicDir: config.publicDir,
           },
         );
 
