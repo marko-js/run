@@ -4,7 +4,6 @@ import path from 'path';
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  build: { rolldownOptions: { external: /^data:/ } },
   plugins: [marko({ adapter: adapter() }), {
     name: 'external-routes',
     enforce: 'pre',
