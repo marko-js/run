@@ -189,7 +189,7 @@ function computeChunkSize(
 
   const size: [number, number] = [byteSize(chunk.code), gzipSize(chunk.code)];
   for (const id of chunk.imports) {
-    if (!seen.has(id)) {
+    if (!seen.has(id) && Object.hasOwn(bundle, id)) {
       const [bytes, compBytes] = computeChunkSize(bundle[id], bundle, seen);
       size[0] += bytes;
       size[1] += compBytes;
