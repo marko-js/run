@@ -1,0 +1,6 @@
++page.marko
+/docs
+  /$$path
+    +page.marko
+  /`guide.js`
+    +handler.ts { "verbs": ["get"] }

@@ -47,28 +47,31 @@ before(() => {
 async function getHTML(settle = true) {
   if (settle) await page.settle();
   const { document } = page;
-  return defaultSerializer(
-    defaultNormalizer(
-      JSDOM.fragment(
-        (document.getElementById("app") || document.body)?.innerHTML || "",
+  return (
+    defaultSerializer(
+      defaultNormalizer(
+        JSDOM.fragment(
+          (document.getElementById("app") || document.body)?.innerHTML || "",
+        ),
       ),
-    ),
-  )
-    .replaceAll(process.cwd(), "")
-    .replaceAll(root, "")
-    .replace(/-[a-z0-9_]+(\.\w+)/gi, "-[hash]$1")
-    .replace(/:(\d{4,})/g, ":9999")
-    .replace(
-      /\s+<script[^>]+(?:marko-vite-preload.*?<\/script>|src="\/@vite\/client".*?\/>)/gms,
-      "",
     )
-    .replace(/\s+<vite-error-overlay \/>/gms, "")
-    .replace(/\s+<style[^>]+marko-vite-preload.*?<\/style>/gms, "")
-    .replace(
-      /^(\s*at)\s[^\n]+\s*\n?(?:\s*at\s[^\n]+\s*\n?)*$/gm,
-      "$1 [Normalized Error Stack]",
-    )
-    .replace(/\\/g, "/");
+      .replaceAll(process.cwd(), "")
+      .replaceAll(root, "")
+      // A chunk's 8-character hash may itself hold a `-` (`_page-aH3-x9Yz.js`).
+      .replace(/-(?:[\w-]{8}|[a-z0-9_]+)(\.\w+)/gi, "-[hash]$1")
+      .replace(/:(\d{4,})/g, ":9999")
+      .replace(
+        /\s+<script[^>]+(?:marko-vite-preload.*?<\/script>|src="\/@vite\/client".*?\/>)/gms,
+        "",
+      )
+      .replace(/\s+<vite-error-overlay \/>/gms, "")
+      .replace(/\s+<style[^>]+marko-vite-preload.*?<\/style>/gms, "")
+      .replace(
+        /^(\s*at)\s[^\n]+\s*\n?(?:\s*at\s[^\n]+\s*\n?)*$/gm,
+        "$1 [Normalized Error Stack]",
+      )
+      .replace(/\\/g, "/")
+  );
 }
 
 const FIXTURES = path.join(__dirname, "fixtures");
