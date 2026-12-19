@@ -1,21 +1,20 @@
-import { types as t } from "@marko/compiler";
-
+/** The names a module exports, from the program Rollup parsed it into. */
 export function getExportIdentifiers(astProgramNode: any): string[] {
   const result: string[] = [];
 
-  if (t.isProgram(astProgramNode)) {
+  if (astProgramNode?.type === "Program") {
     for (const node of astProgramNode.body) {
-      if (t.isExportNamedDeclaration(node)) {
+      if (node.type === "ExportNamedDeclaration") {
         const { declaration, specifiers } = node;
 
         if (declaration) {
-          if (t.isFunctionDeclaration(declaration) && declaration.id) {
+          if (declaration.type === "FunctionDeclaration" && declaration.id) {
             // export function foo() {}
             result.push(declaration.id.name);
-          } else if (t.isVariableDeclaration(declaration)) {
+          } else if (declaration.type === "VariableDeclaration") {
             // export const foo = () => {}, bar;
             for (const declarator of declaration.declarations) {
-              if (t.isIdentifier(declarator.id)) {
+              if (declarator.id.type === "Identifier") {
                 result.push(declarator.id.name);
               }
             }
@@ -23,15 +22,15 @@ export function getExportIdentifiers(astProgramNode: any): string[] {
         } else if (specifiers) {
           for (const specifier of specifiers) {
             if (
-              t.isExportSpecifier(specifier) &&
-              t.isIdentifier(specifier.exported)
+              specifier.type === "ExportSpecifier" &&
+              specifier.exported.type === "Identifier"
             ) {
               // export { foo, baz as bar  }
               result.push(specifier.exported.name);
             }
           }
         }
-      } else if (t.isExportDefaultDeclaration(node)) {
+      } else if (node.type === "ExportDefaultDeclaration") {
         result.push("default");
       }
     }
