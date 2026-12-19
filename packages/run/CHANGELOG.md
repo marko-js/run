@@ -1,5 +1,12 @@
 # @marko/run
 
+## 0.11.22
+
+### Patch Changes
+
+- 0741395: Fix production builds that report route sizes for pages with external imports.
+- d6be431: Read a route handler's exports without loading `@marko/compiler`, which was imported only for its type checks of the parsed module.
+
 ## 0.11.21
 
 ### Patch Changes

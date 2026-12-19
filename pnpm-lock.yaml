@@ -153,7 +153,7 @@ importers:
         version: 5.39.40
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.21
+        specifier: ^0.11.22
         version: link:../../packages/run
       '@marko/run-adapter-netlify':
         specifier: ^3.1.0
@@ -193,7 +193,7 @@ importers:
         version: 5.39.40
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.21
+        specifier: ^0.11.22
         version: link:../../packages/run
       '@marko/run-adapter-node':
         specifier: ^2.0.6
@@ -221,7 +221,7 @@ importers:
         version: 5.39.40
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.21
+        specifier: ^0.11.22
         version: link:../../packages/run
       '@marko/run-adapter-static':
         specifier: ^2.0.13
@@ -4104,6 +4104,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global-directory@4.0.1:
     resolution: {integrity: sha512-wHTUcDUoZ1H5/0iVqEudYW4/kAlN5cZ3j/bXn0Dpbizl9iaUVeWSHqiOjsgk6OW2bkLclbBjzewBz6weQ1zA2Q==}
