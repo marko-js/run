@@ -139,10 +139,10 @@ importers:
         version: 5.44.0
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.21
+        specifier: ^0.12.0
         version: link:../../packages/run
       '@marko/run-adapter-netlify':
-        specifier: ^3.1.0
+        specifier: ^3.1.1
         version: link:../../packages/adapters/netlify
       '@types/compression':
         specifier: ^1.8.1
@@ -179,10 +179,10 @@ importers:
         version: 5.44.0
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.21
+        specifier: ^0.12.0
         version: link:../../packages/run
       '@marko/run-adapter-node':
-        specifier: ^2.0.6
+        specifier: ^3.0.0
         version: link:../../packages/adapters/node
       '@types/node':
         specifier: ^26.6.2
@@ -207,10 +207,10 @@ importers:
         version: 5.44.0
     devDependencies:
       '@marko/run':
-        specifier: ^0.11.21
+        specifier: ^0.12.0
         version: link:../../packages/run
       '@marko/run-adapter-static':
-        specifier: ^2.0.13
+        specifier: ^3.0.0
         version: link:../../packages/adapters/static
       '@types/mocha':
         specifier: ^10.0.10
