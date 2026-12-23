@@ -16,10 +16,13 @@ import { BrowserPage } from "./utils/browser";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = process.cwd();
 
-// https://github.com/esbuild-kit/tsx/issues/113
+// Vite prints its own functions into client builds, after tsx rewrote them here.
 const { toString } = Function.prototype;
 Function.prototype.toString = function () {
-  return toString.call(this).replace(/\b__name\(([^,]+),[^)]+\)/g, "$1");
+  return toString
+    .call(this)
+    .replace(/\b__name\(/g, "((fn) => fn)(")
+    .replace(/\bdefine_import_meta_default\b/g, "import.meta");
 };
 
 export type StepContext = {
@@ -57,6 +60,7 @@ async function getHTML(settle = true) {
     .replaceAll(process.cwd(), "")
     .replaceAll(root, "")
     .replace(/-[a-z0-9_]+(\.\w+)/gi, "-[hash]$1")
+    .replace(/\/_[\w-]{8}(\.\w+)/g, "/_[hash]$1")
     .replace(/:(\d{4,})/g, ":9999")
     .replace(
       /\s+<script[^>]+(?:marko-vite-preload.*?<\/script>|src="\/@vite\/client".*?\/>)/gms,
@@ -152,13 +156,12 @@ for (const fixture of fs.readdirSync(FIXTURES)) {
 
           async function testBlock() {
             process.env.BROWSER = "none";
-            await cli.build(config.entry, dir, configFile);
             const server = await cli.preview(
+              await cli.build(config.entry, dir, configFile),
               config.entry,
               undefined,
               dir,
               configFile,
-              undefined,
               undefined,
               undefined,
               config.preview_args,

@@ -21,10 +21,6 @@ const RoutableFileRegex = new RegExp(
   "i",
 );
 
-export function isRoutableFile(filename: string) {
-  return RoutableFileRegex.test(filename);
-}
-
 export function matchRoutableFile(filename: string) {
   const match = filename.match(RoutableFileRegex);
   return match && ((match[1] || match[3]).toLowerCase() as RoutableFileType);
@@ -45,7 +41,6 @@ export async function buildRoutes(
   const seenKeys = new Set<string>();
 
   const middlewares = new Set<RoutableFile>();
-  const unusedFiles = new Set<RoutableFile>();
 
   const currentLayouts = new Set<RoutableFile>();
   const currentMiddleware = new Set<RoutableFile>();
@@ -155,14 +150,11 @@ export async function buildRoutes(
       const page = dir.files.get(RoutableFileTypes.Page);
       const pathInfo = dir.pathInfo;
 
-      let layoutsUsed = false;
-
       if (middleware) {
         if (currentMiddleware.has(middleware)) {
           middleware = undefined;
         } else {
           currentMiddleware.add(middleware);
-          unusedFiles.add(middleware);
         }
       }
       if (layout) {
@@ -170,7 +162,6 @@ export async function buildRoutes(
           layout = undefined;
         } else {
           currentLayouts.add(layout);
-          unusedFiles.add(layout);
         }
       }
 
@@ -189,8 +180,6 @@ export async function buildRoutes(
               page: file,
               templateFilePath: path.join(outDir, `${type}.marko`),
             };
-
-            layoutsUsed = true;
           }
         }
       }
@@ -238,16 +227,8 @@ export async function buildRoutes(
           templateFilePath: page && path.join(outDir, key + ".marko"),
         });
 
-        layoutsUsed = !!page;
         for (const middleware of currentMiddleware) {
           middlewares.add(middleware);
-          unusedFiles.delete(middleware);
-        }
-      }
-
-      if (layoutsUsed) {
-        for (const layout of currentLayouts) {
-          unusedFiles.delete(layout);
         }
       }
     }

@@ -1,6 +1,17 @@
 # Loading
 
 ```html
+<script
+  async=""
+  crossorigin=""
+  src="/assets/lazy-link-[hash].js"
+  type="module"
+/>
+<link
+  crossorigin=""
+  href="/assets/_[hash].js"
+  rel="modulepreload"
+/>
 <button>
   0
 </button>

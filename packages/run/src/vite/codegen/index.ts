@@ -600,7 +600,7 @@ function createRouteTrie(routes: Route[]): RouteTrie {
 
 function normalizedRelativePath(from: string, to: string): string {
   const relativePath = normalizePath(path.relative(from, to));
-  return relativePath.startsWith(".") ? relativePath : "./" + relativePath;
+  return relativePath.startsWith("../") ? relativePath : "./" + relativePath;
 }
 
 function writeEntryTemplateTag(

@@ -1,8 +1,7 @@
 import fs from "fs";
 import kleur from "kleur";
 import path from "path";
-import supportsColor from "supports-color";
-import { fileURLToPath } from "url";
+import { stripVTControlCharacters } from "util";
 import type { Rolldown } from "vite";
 
 type RolldownError = Rolldown.RolldownError;
@@ -12,16 +11,15 @@ let version: string | undefined;
 /**
  * The version of the installed `@marko/run` package, read at runtime from its
  * own package.json — a build-time inline goes stale whenever a release builds
- * before the version bump. Works from both the CJS and ESM dist outputs.
+ * before the version bump.
  */
 export function getPackageVersion() {
   if (version === undefined) {
-    const dir =
-      typeof __dirname === "string"
-        ? __dirname
-        : path.dirname(fileURLToPath(import.meta.url));
     version = JSON.parse(
-      fs.readFileSync(path.join(dir, "../../package.json"), "utf8"),
+      fs.readFileSync(
+        path.join(import.meta.dirname, "../../package.json"),
+        "utf8",
+      ),
     ).version as string;
   }
   return version;
@@ -29,19 +27,17 @@ export function getPackageVersion() {
 
 export function prepareError(err: Error | RolldownError) {
   return {
-    message: stripAnsi(err.message),
-    stack: stripAnsi(cleanStack(err.stack || "")),
+    message: stripVTControlCharacters(err.message),
+    stack: stripVTControlCharacters(cleanStack(err.stack || "")),
     id: (err as RolldownError).id,
-    frame: stripAnsi((err as RolldownError).frame || ""),
+    frame: stripVTControlCharacters((err as RolldownError).frame || ""),
     plugin: (err as RolldownError).plugin,
     pluginCode: (err as RolldownError).pluginCode?.toString(),
     loc: (err as RolldownError).loc,
   };
 }
 
-export function logInfoBox(address: string, explorer?: string) {
-  const color = !!supportsColor.stdout;
-
+export function logInfoBox(address: string) {
   let message = kleur.bold("Marko Run");
   message += ` v${getPackageVersion()}`;
   message += "\n\n";
@@ -49,14 +45,10 @@ export function logInfoBox(address: string, explorer?: string) {
   message += "\n";
   message += kleur.cyan(kleur.underline(address));
 
-  if (explorer) {
-    message += "\n\n";
-    message += kleur.dim("Explore your routes");
-    message += "\n";
-    message += kleur.dim(kleur.green(kleur.underline(explorer)));
-  }
-
-  const lines = drawMarkoBox(message, { color, fill: color });
+  const lines = drawMarkoBox(message, {
+    color: kleur.enabled,
+    fill: kleur.enabled,
+  });
   console.log(lines.join("\n") + "\n");
 }
 
@@ -70,7 +62,7 @@ export function drawMarkoBox(message: string, options?: LogoOptions) {
 
   const textLines = message.split(/\n/);
   const textWidths = textLines.map(
-    (line) => line.replace(/\x1b\[\d+m/g, "").length,
+    (line) => stripVTControlCharacters(line).length,
   );
   const textWidth = Math.max(...textWidths);
 
@@ -208,13 +200,6 @@ B╲   ╲ GG‾‾‾‾ O╱   ╱ P╱   ╱
   }
 
   return { lines, width };
-}
-
-function stripAnsi(string: string) {
-  return string.replace(
-    /([\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><])/g,
-    "",
-  );
 }
 
 function cleanStack(stack: string) {

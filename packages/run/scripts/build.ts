@@ -1,98 +1,38 @@
-import { build, BuildOptions } from "esbuild";
-import { copyFile, cp, lstat, mkdir } from "fs/promises";
-import path from "path";
-
-const srcdir = path.resolve("src");
-const outdir = path.resolve("dist");
+import { build, type BuildOptions } from "esbuild";
+import { cp } from "fs/promises";
 
 const opts: BuildOptions = {
-  entryPoints: [
-    "src/vite/index.ts",
-    "src/runtime/index.ts",
-    "src/runtime/router.ts",
-    "src/runtime/client.ts",
-    "src/runtime/url-builder.ts",
-    "src/runtime/internal.ts",
-    "src/adapter/index.ts",
-    "src/adapter/middleware.ts",
-  ],
-  outdir,
-  outbase: srcdir,
+  outdir: "dist",
+  outbase: "src",
+  format: "esm",
   platform: "node",
-  target: ["node14"],
+  target: "node22.15",
   bundle: true,
-  treeShaking: true,
-  plugins: [
-    {
-      name: "external-modules",
-      setup(build) {
-        build.onResolve(
-          { filter: /^[^./]|^\.[^./]|^\.\.[^/]/ },
-          ({ path }) => ({
-            path,
-            external: true,
-          }),
-        );
-      },
-    },
-  ],
+  packages: "external",
 };
 
 await Promise.all([
   build({
     ...opts,
-    format: "cjs",
-    outExtension: { ".js": ".cjs" },
-    define: {
-      ...opts.define,
-      "import.meta.url": "__importMetaURL",
-    },
-    inject: ["./scripts/importMetaURL.js"],
-  }),
-  build({
-    ...opts,
-    format: "esm",
-    splitting: !true,
+    entryPoints: [
+      "src/vite/index.ts",
+      "src/runtime/index.ts",
+      "src/runtime/router.ts",
+      "src/runtime/client.ts",
+      "src/runtime/url-builder.ts",
+      "src/runtime/internal.ts",
+      "src/adapter/index.ts",
+      "src/adapter/middleware.ts",
+    ],
   }),
   build({
     ...opts,
     entryPoints: ["src/cli/index.ts"],
-    format: "esm",
     outExtension: { ".js": ".mjs" },
   }),
-  copy(
+  ...[
     "cli/default.config.mjs",
     "adapter/default-entry.mjs",
     "adapter/load-dev-worker.mjs",
-    "components",
-  ),
+  ].map((file) => cp(`src/${file}`, `dist/${file}`)),
 ]);
-
-async function copy(...items: ([string, string] | [string] | string)[]) {
-  for (const item of items) {
-    let from, to;
-    if (Array.isArray(item)) {
-      [from, to] = item;
-    } else {
-      from = item;
-    }
-    if (from) {
-      to = path.join(outdir, to || from);
-      from = path.join(srcdir, from);
-
-      try {
-        await mkdir(path.dirname(to), { recursive: true });
-      } catch (err: any) {
-        if (err && err.code !== "EEXIST") {
-          throw err;
-        }
-      }
-
-      if ((await lstat(from)).isDirectory()) {
-        await cp(from, to, { recursive: true });
-      } else {
-        await copyFile(from, to);
-      }
-    }
-  }
-}

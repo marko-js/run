@@ -11,7 +11,7 @@
   "dependencies": {
     "compression": "^1.8.1",
     "express": "^4.21.1",
-    "marko": "^5.38.35"
+    "marko": "^5.44.0"
   },
   "devDependencies": {
     "@marko/run": "^0.11.21",
@@ -20,6 +20,6 @@
     "prettier": "^3.9.8",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vite": "^8.3.7"
+    "vite": "^8.4.5"
   }
 }

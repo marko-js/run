@@ -43,7 +43,7 @@ describe("adapter-utils", () => {
 
   describe("info-box", () => {
     it("should log", () => {
-      logInfoBox("https://localhost:3000", "https://localhost:1234");
+      logInfoBox("https://localhost:3000");
     });
   });
 });

@@ -9,7 +9,6 @@ export interface WalkEntry {
 export interface WalkOptions {
   onEnter?: (dir: WalkEntry) => (() => void) | false | void;
   onFile?: (file: WalkEntry) => void;
-  onDir?: () => boolean;
   maxDepth?: number;
 }
 
@@ -19,7 +18,6 @@ export function createFSWalker(dir: string): Walker {
   return async function walkFS({
     onEnter,
     onFile,
-    onDir,
     maxDepth = 50,
   }: WalkOptions) {
     async function walk(dir: WalkEntry, depth: number) {
@@ -45,7 +43,7 @@ export function createFSWalker(dir: string): Walker {
           }
         }
 
-        if (onDir?.() !== false && --depth > 0) {
+        if (--depth > 0) {
           for (const entry of dirs) {
             await walk(entry, depth);
           }
@@ -71,7 +69,6 @@ export function createTestWalker(dir: TestFileTree): Walker {
   return async function walkFS({
     onEnter,
     onFile,
-    onDir,
     maxDepth = 50,
   }: WalkOptions) {
     async function walk(dir: TestFileTree, currentPath: string, depth: number) {
@@ -95,7 +92,7 @@ export function createTestWalker(dir: TestFileTree): Walker {
           }
         }
 
-        if (onDir?.() !== false && --depth > 0) {
+        if (--depth > 0) {
           for (const entry of dirs) {
             await walk(entry, prefix + entry[0], depth);
           }

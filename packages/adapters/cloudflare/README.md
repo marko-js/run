@@ -55,7 +55,7 @@ A Wrangler config at your project root is optional: the adapter supplies the Wor
 `marko-run build` produces in your output directory (`dist` by default):
 
 - `ssr/` — the bundled Worker and an emitted `wrangler.json` describing it (your project config merged with the built entry and asset paths)
-- `client/` — your app's static assets
+- `public/` — your app's static assets
 
 The build also writes a [redirected configuration](https://developers.cloudflare.com/workers/wrangler/configuration/#generated-wrangler-configuration) so a bare `wrangler deploy` picks up the emitted config:
 

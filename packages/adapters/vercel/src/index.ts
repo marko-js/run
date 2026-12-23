@@ -1,13 +1,11 @@
 import baseAdapter, { type Adapter } from "@marko/run/adapter";
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
 
 export type { VercelPlatformInfo } from "./types";
 
-const __dirname = fileURLToPath(path.dirname(import.meta.url));
-const defaultEntry = path.join(__dirname, "default-entry");
-const previewEntry = path.join(__dirname, "preview-entry.mjs");
+const defaultEntry = path.join(import.meta.dirname, "default-entry");
+const previewEntry = path.join(import.meta.dirname, "preview-entry.js");
 
 /**
  * Settings for the generated Vercel Function.
@@ -27,11 +25,16 @@ export interface Options {
 export default function vercelAdapter(options: Options = {}): Adapter {
   const { startDev, startPreview } = baseAdapter({ getEntryHandler });
 
+  let isBuild = false;
   return {
     name: "vercel-adapter",
 
-    viteConfig(config) {
-      if (config.build?.ssr) {
+    configure(config) {
+      isBuild = config.isBuild;
+    },
+
+    viteConfig() {
+      if (isBuild) {
         return {
           ssr: {
             target: "node",
@@ -48,7 +51,7 @@ export default function vercelAdapter(options: Options = {}): Adapter {
     startDev,
 
     startPreview(event) {
-      // `preview-entry.mjs` serves `.vercel/output`, not the CLI's build-dir entry.
+      // `preview-entry.js` serves `.vercel/output`, not the CLI's build-dir entry.
       return startPreview!({ ...event, entry: previewEntry });
     },
 
@@ -57,10 +60,23 @@ export default function vercelAdapter(options: Options = {}): Adapter {
         return;
       }
 
-      // During the client build `outDir` is the static assets dir inside the
-      // SSR build dir, which holds the server entry and its chunks.
       const publicDir = path.resolve(config.root, config.build.outDir);
-      const serverDir = path.dirname(publicDir);
+      if (
+        builtEntries.some((entry) => entry.startsWith(publicDir + path.sep))
+      ) {
+        throw new Error(
+          `Vercel would publish your server code, because "${config.build.outDir}" holds both builds. Build the client to its own folder with \`environments.client.build.outDir\`.`,
+        );
+      }
+
+      let serverDir = path.resolve(
+        config.root,
+        config.environments.ssr.build.outDir,
+      );
+      if (!builtEntries[0].startsWith(serverDir + path.sep)) {
+        // Run 0.11 reports the client's default folder inside it.
+        serverDir = path.dirname(serverDir);
+      }
 
       // https://vercel.com/docs/build-output-api/v3
       const outputDir = path.join(config.root, ".vercel", "output");

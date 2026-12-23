@@ -1,21 +1,17 @@
-import markoVitePlugin from "@marko/vite";
+import markoVitePlugin, { type Options as MarkoViteOptions } from "@marko/vite";
 import browserslist from "browserslist";
+import { createHash } from "crypto";
 import createDebug from "debug";
-import { resolveToEsbuildTarget } from "esbuild-plugin-browserslist";
 import fs from "fs";
-import { glob } from "glob";
 import path from "path";
-import { fileURLToPath } from "url";
 import {
-  BuildEnvironment,
   buildErrorMessage,
-  type Environment,
   mergeConfig,
-  type ModuleNode,
   type Plugin,
   type ResolvedConfig,
   type Rolldown,
   transformWithOxc,
+  type ViteBuilder,
   type ViteDevServer,
 } from "vite";
 
@@ -45,7 +41,7 @@ import type {
   Route,
 } from "./types";
 import appendAgentFixGuide from "./utils/agent-fix-guide";
-import { getExportIdentifiers } from "./utils/ast";
+import { parseExports } from "./utils/ast";
 import {
   getExternalAdapterOptions,
   getExternalPluginOptions,
@@ -57,81 +53,61 @@ import {
   type HrefReplacements,
 } from "./utils/href-replace";
 import { logRoutesTable } from "./utils/log";
-import { ReadOncePersistedStore } from "./utils/read-once-persisted-store";
 import { getRouteVirtualFileName } from "./utils/route";
-import { loadViteRolldown } from "./utils/vite-rolldown";
 
 const debug = createDebug("@marko/run");
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
 const PLUGIN_NAME_PREFIX = "marko-run-vite";
 const CLIENT_OUT_DIR = "public";
+const ENTRY_FILES_DIR = ".marko-run/entries";
 const MIDDLEWARE_FILENAME = `${markoRunFilePrefix}middleware.js`;
 const ROUTER_FILENAME = `${markoRunFilePrefix}router.js`;
 
 export const defaultPort = Number(process.env.PORT || 3000);
 
-interface TimeMetrics {
-  routesBuild: number;
-  routesRender: number;
-}
+export default function markoRun(options: Options = {}): Plugin[] {
+  if (process.env.STORYBOOK === "true") return markoVitePlugin(options);
 
-interface RouteData {
-  routes: BuiltRoutes;
-  files: { key: string; code: string }[];
-  times: TimeMetrics;
-  builtEntries: string[];
-  sourceEntries: string[];
-}
-
-declare module "vite" {
-  interface TransformResult {
-    exports?: string[];
-  }
-}
-
-export default function markoRun(opts: Options = {}): Plugin[] {
-  let routesDir: NonNullable<(typeof opts)["routesDir"]>;
+  let opts = options;
+  let adapterOptions: Options | undefined;
   let adapter: NonNullable<(typeof opts)["adapter"]> | null;
   let trailingSlashes: NonNullable<(typeof opts)["trailingSlashes"]>;
-  const { ...markoVitePluginOptions } = opts;
+  const markoVitePluginOptions: MarkoViteOptions = {};
 
-  let store: ReadOncePersistedStore<RouteData>;
   let root: string;
-  let shouldEmptyOutDir = false;
-  let outputDir: string;
   let resolvedRoutesDir: string;
   let entryFilesDir: string;
   let entryFilesDirPosix: string;
-  let relativeEntryFilesDirPosix: string;
   let typesDir: string;
   let isBuild = false;
-  let isSSRBuild = false;
   let tsConfigExists: boolean | undefined;
-  let ssrEntryFiles: string[];
+  let builtEntries: string[] | undefined;
+  let clientBuilt = false;
+  // The public folder in one that both builds share.
+  let sharedAssetsDir: string | undefined;
+  let sourceEntries: string[];
   let devEntryFile: string;
   let devEntryFilePosix: string;
   let routerFacadeId: string | undefined;
   let devServer: ViteDevServer;
   let routes: BuiltRoutes;
-  let entryTemplates: Set<string>;
-  let entryTemplateImporters: Set<string>;
-  let routeData!: RouteData;
-  let resolvedConfig: ResolvedConfig;
+  let entryTemplates = new Set<string>();
+  let entryTemplateImporters = new Set<string>();
   let typesFile: string | undefined;
   let runtimeInclude: string | undefined;
-  let nativeMagicString = false;
 
-  const externalRoutes = new Set<ExternalRoutes>();
+  const externalRoutes = new Map<string, ExternalRoutes>();
   const seenErrors = new Set<string>();
   const virtualFiles = new Map<string, string>();
   const writtenEntryTemplates = new Map<string, string>();
 
-  let times: TimeMetrics = {
-    routesBuild: 0,
-    routesRender: 0,
-  };
+  async function emitRoutes() {
+    // `opts` has the adapter's callback when the app sets none.
+    if (adapterOptions?.emitRoutes !== opts.emitRoutes) {
+      await adapterOptions?.emitRoutes?.(routes.list);
+    }
+    await opts.emitRoutes?.(routes.list);
+  }
 
   async function loadModule(context: Rolldown.PluginContext, id: string) {
     if ("transformRequest" in context.environment) {
@@ -150,12 +126,12 @@ export default function markoRun(opts: Options = {}): Plugin[] {
         // Parsed in isolation: these are server-only files, and transforming
         // them through a dev environment pulls in their whole import graph.
         const source = await fs.promises.readFile(filePath, "utf-8");
-        const { code } = await transformWithOxc(source, filePath);
-        return getExportIdentifiers(context.parse(code));
+        return parseExports((await transformWithOxc(source, filePath)).code);
       }
       // Anything else (e.g. `.marko`) must compile before it parses as JS.
-      const result = await devServer.transformRequest(filePath, { ssr: false });
-      return result ? getExportIdentifiers(context.parse(result.code)) : [];
+      const result =
+        await devServer.environments.client.transformRequest(filePath);
+      return result ? parseExports(result.code) : [];
     }
     const result = await context.load({
       id: filePath,
@@ -164,29 +140,21 @@ export default function markoRun(opts: Options = {}): Plugin[] {
     return result.exports || [];
   }
 
-  let routeMarkoApiCache: Map<Route, string | undefined> | undefined;
   async function getMarkoApiForRoute(
     context: Rolldown.PluginContext,
     route: Route,
   ) {
-    routeMarkoApiCache ??= new Map();
-    if (!routeMarkoApiCache.has(route)) {
-      const markoAPI = route.layouts.length
-        ? ((await loadModule(context, normalizePath(route.layouts[0].filePath)))
-            ?.meta?.markoAPI as string | undefined)
-        : undefined;
-      routeMarkoApiCache.set(route, markoAPI);
-      return markoAPI;
-    }
-    return routeMarkoApiCache.get(route);
+    const [layout] = route.layouts;
+    const info =
+      layout && (await loadModule(context, normalizePath(layout.filePath)));
+    return info?.meta.markoAPI as string | undefined;
   }
 
   async function writeTypesFile(routes: BuiltRoutes) {
     if (
       routes &&
-      (tsConfigExists ??= await globFileExists(
-        root,
-        "{.tsconfig*,tsconfig*.json}",
+      (tsConfigExists ??= [root, process.cwd()].some((dir) =>
+        fs.readdirSync(dir).some((name) => /^tsconfig.*\.json$/.test(name)),
       ))
     ) {
       const filepath = path.join(typesDir, "routes.d.ts");
@@ -194,7 +162,7 @@ export default function markoRun(opts: Options = {}): Plugin[] {
       const data = await renderRouteTypeInfo(routes, typesDir, adapter);
 
       if (data !== typesFile || !fs.existsSync(filepath)) {
-        await ensureDir(typesDir);
+        await fs.promises.mkdir(typesDir, { recursive: true });
         await fs.promises.writeFile(filepath, (typesFile = data));
       }
     }
@@ -212,7 +180,6 @@ export default function markoRun(opts: Options = {}): Plugin[] {
       buildVirtualFilesResult = undefined;
     }
     renderVirtualFilesResult = undefined;
-    routeMarkoApiCache = undefined;
   }
 
   function buildVirtualFiles() {
@@ -288,7 +255,7 @@ export default function markoRun(opts: Options = {}): Plugin[] {
         }
         virtualFiles.set(path.posix.join(root, ROUTER_FILENAME), "");
 
-        for (const externalRoute of externalRoutes) {
+        for (const externalRoute of externalRoutes.values()) {
           for (const { entryFile } of externalRoute.routes) {
             if (/\.marko(\?.*)?$/i.test(entryFile)) {
               entryTemplates.add(normalizePath(entryFile));
@@ -335,9 +302,7 @@ export default function markoRun(opts: Options = {}): Plugin[] {
     return (renderVirtualFilesResult ??= (async () => {
       try {
         const routes = await buildVirtualFiles();
-        if (fs.existsSync(entryFilesDir)) {
-          fs.rmSync(entryFilesDir, { recursive: true });
-        }
+        fs.rmSync(entryFilesDir, { recursive: true, force: true });
 
         for (const route of routes.list) {
           if (route.handler) {
@@ -409,18 +374,8 @@ export default function markoRun(opts: Options = {}): Plugin[] {
         );
 
         await writeTypesFile(routes);
-        if (adapter?.routesGenerated) {
-          await adapter.routesGenerated({
-            routes,
-            virtualFiles: new Map(virtualFiles.entries()),
-            meta: {
-              buildTime: times.routesBuild,
-              renderTime: times.routesRender,
-            },
-          });
-          if (!isBuild) {
-            await opts?.emitRoutes?.(routes.list);
-          }
+        if (!isBuild) {
+          await emitRoutes();
         }
       } catch (err) {
         // Tag codegen errors too (route-build errors arrive already tagged);
@@ -437,49 +392,34 @@ export default function markoRun(opts: Options = {}): Plugin[] {
     })());
   }
 
-  /**
-   * Whether this client build has `experimental.nativeMagicString` on, so
-   * `Run.href` replacements can return Rolldown's magic string. That needs the
-   * build to run on the Vite and Rolldown that `@marko/run` loads.
-   */
-  async function isNativeMagicStringEnabled(
-    context: Rolldown.PluginContext & { environment: Environment },
-  ) {
-    const { environment } = context;
-    return (
-      !!environment.config.build.rolldownOptions.experimental
-        ?.nativeMagicString &&
-      environment instanceof BuildEnvironment &&
-      context.meta.rolldownVersion === (await loadViteRolldown()).VERSION
-    );
-  }
-
   return [
     defaultConfigPlugin,
     {
       name: `${PLUGIN_NAME_PREFIX}:pre`,
       enforce: "pre",
+      sharedDuringBuild: true,
       api: {
         addExternalRoutes(routes: ExternalRoutes) {
-          externalRoutes.add(routes);
+          externalRoutes.set(routes.name, routes);
           return () => {
-            externalRoutes.delete(routes);
+            if (externalRoutes.get(routes.name) === routes)
+              externalRoutes.delete(routes.name);
           };
         },
       },
       async config(config, env) {
         const externalPluginOptions = getExternalPluginOptions(config);
-        if (externalPluginOptions) {
-          opts = mergeConfig(opts, externalPluginOptions);
-        }
+        // Vite can call this again, so it starts from the app's options.
+        opts = externalPluginOptions
+          ? mergeConfig(options, externalPluginOptions)
+          : options;
 
-        root = normalizePath(config.root || process.cwd());
+        root = normalizePath(path.resolve(config.root || ""));
         isBuild = env.command === "build";
-        isSSRBuild = isBuild && Boolean(config.build?.ssr);
         adapter = await resolveAdapter(
           root,
           opts,
-          (config.logLevel !== "silent" && !isBuild) || isSSRBuild,
+          config.logLevel !== "silent",
         );
 
         if (adapter) {
@@ -488,17 +428,12 @@ export default function markoRun(opts: Options = {}): Plugin[] {
             root,
             isBuild,
           });
-          const adapterOptions = await adapter.pluginOptions?.(opts);
-          if (adapterOptions) {
-            opts = mergeConfig(opts, adapterOptions);
-          }
+          adapterOptions = await adapter.pluginOptions?.({ ...opts });
+          if (adapterOptions) opts = mergeConfig(adapterOptions, opts);
         }
 
-        routesDir = opts.routesDir || "src/routes";
         trailingSlashes = opts.trailingSlashes || "RedirectWithout";
-        store = new ReadOncePersistedStore(
-          `vite-marko-run${opts.runtimeId ? `-${opts.runtimeId}` : ""}`,
-        );
+        markoVitePluginOptions.translator = opts.translator;
         markoVitePluginOptions.runtimeId = opts.runtimeId;
         markoVitePluginOptions.basePathVar = opts.basePathVar;
         markoVitePluginOptions.isEntry = (importee, importer) => {
@@ -506,56 +441,16 @@ export default function markoRun(opts: Options = {}): Plugin[] {
             entryTemplates.has(importee) ||
             entryTemplateImporters.has(importer) ||
             adapter?.isEntryTemplate?.({ template: importee, importer }) ||
+            opts.isEntry?.(importee, importer) ||
             false
           );
         };
 
-        resolvedRoutesDir = path.resolve(root, routesDir);
-        outputDir = path.join(root, config.build?.outDir || "dist");
-        // Dev entries intentionally live in the build outDir: a build deletes
-        // them out from under a running dev server, and that is accepted.
-        entryFilesDir = path.join(outputDir, ".marko-run");
-        entryFilesDirPosix = normalizePath(entryFilesDir);
-        relativeEntryFilesDirPosix = normalizePath(
-          path.relative(root, entryFilesDir),
-        );
-
+        resolvedRoutesDir = path.resolve(root, opts.routesDir || "src/routes");
         typesDir = path.join(root, ".marko-run");
+
         devEntryFile = path.join(root, "index.html");
         devEntryFilePosix = normalizePath(devEntryFile);
-        let outDir = config.build?.outDir || "dist";
-        const assetsDir = config.build?.assetsDir || "assets";
-        let rolldownOutputOptions = config.build?.rolldownOptions?.output;
-
-        if (isBuild) {
-          if (!isSSRBuild) {
-            outDir = path.join(outDir, CLIENT_OUT_DIR);
-          }
-
-          rolldownOutputOptions = mergeOutputOptions(
-            {
-              assetFileNames(info) {
-                const name = info.names?.[0] && cleanFileName(info.names[0]);
-                return name
-                  ? `${assetsDir}/${name}-[hash].[ext]`
-                  : `${assetsDir}/_[hash].[ext]`;
-              },
-              entryFileNames(info) {
-                const raw = getEntryFileName(info.name) || info.name;
-                const name = raw && cleanFileName(raw);
-                return name
-                  ? `${assetsDir}/${name}-[hash].js`
-                  : `${assetsDir}/_[hash].js`;
-              },
-              chunkFileNames: isSSRBuild
-                ? `_[hash].js`
-                : `${assetsDir}/_[hash].js`,
-            },
-            rolldownOutputOptions,
-          );
-        }
-
-        shouldEmptyOutDir = config.build?.emptyOutDir ?? true;
 
         const pluginConfig = (await adapter?.viteConfig?.(config)) || {};
 
@@ -563,10 +458,7 @@ export default function markoRun(opts: Options = {}): Plugin[] {
         pluginConfig.ssr.noExternal ??= /@marko\/run($|\/)/;
 
         const devSourcemap = config.dev?.sourcemap;
-        if (!readsDevCssSourcemap(this.meta.viteVersion)) {
-          pluginConfig.css ??= {};
-          pluginConfig.css.devSourcemap ??= true;
-        } else if (
+        if (
           typeof devSourcemap !== "boolean" &&
           devSourcemap?.css === undefined
         ) {
@@ -578,43 +470,37 @@ export default function markoRun(opts: Options = {}): Plugin[] {
         }
 
         pluginConfig.build ??= {};
-        pluginConfig.build.outDir ??= outDir;
-        pluginConfig.build.assetsDir ??= assetsDir;
-        pluginConfig.build.copyPublicDir ??= !isSSRBuild;
-        pluginConfig.build.ssrEmitAssets ??= false;
-        pluginConfig.build.emptyOutDir ??= false;
-        pluginConfig.build.rolldownOptions ??= {};
-        if (rolldownOutputOptions) {
-          pluginConfig.build.rolldownOptions.output = mergeOutputOptions(
-            rolldownOutputOptions,
-            pluginConfig.build.rolldownOptions.output,
-          );
-        }
-        pluginConfig.build.sourcemap ??=
-          config.build?.sourcemap ?? (isBuild && !isSSRBuild);
-
         pluginConfig.build.modulePreload ??= {};
         if (typeof pluginConfig.build.modulePreload !== "boolean") {
           pluginConfig.build.modulePreload.polyfill = false;
         }
 
         pluginConfig.optimizeDeps ??= {};
-        if (!config.optimizeDeps?.entries) {
-          pluginConfig.optimizeDeps.entries = [
-            `${normalizePath(path.relative(root, routesDir))}/**/*+{page,layout}.marko`,
+        if (config.optimizeDeps?.entries === undefined) {
+          pluginConfig.optimizeDeps.entries ??= [
+            `${normalizePath(path.relative(root, resolvedRoutesDir)) || "."}/**/*+{page,layout}.marko`,
             "!**/__snapshots__/**",
             "!**/__tests__/**",
             "!**/coverage/**",
           ];
         }
 
-        if (isBuild && !config.build?.target) {
-          pluginConfig.build.target = getBrowserslistTargets(root);
-        }
-
         if (isBuild) {
+          // Once Vite inherits build.outDir into the client, a shared directory
+          // is indistinguishable from an omitted client outDir.
+          if (
+            pluginConfig.build.outDir == null &&
+            config.environments?.client?.build?.outDir == null
+          ) {
+            const environments = (pluginConfig.environments ??= {});
+            const client = (environments.client ??= {});
+            const build = (client.build ??= {});
+            build.outDir ??= path.join(
+              config.build?.outDir || "dist",
+              CLIENT_OUT_DIR,
+            );
+          }
           pluginConfig.logLevel ??= "warn";
-
           pluginConfig.define ??= {};
           pluginConfig.define["process.env.NODE_ENV"] ??= "'production'";
         }
@@ -628,15 +514,38 @@ export default function markoRun(opts: Options = {}): Plugin[] {
           exclude: ["@marko/run/router"],
         };
 
-        if (env.command !== "build") {
-          // Since vite 8.1.4 a client dep discovered before the optimizer
-          // finishes init keeps a permanently stale hash under multi-environment
-          // plugins (e.g. @cloudflare/vite-plugin), 504ing every request for it.
-          if (name === "client") {
-            optimizeDeps.ignoreOutdatedRequests =
-              envConfig.optimizeDeps?.ignoreOutdatedRequests ?? true;
-          }
-          return { optimizeDeps };
+        if (env.command !== "build") return { optimizeDeps };
+
+        if (name === "ssr" || name === "client") {
+          const client = name === "client";
+          // Vite can share these objects with the top-level config and other environments.
+          const build = (envConfig.build = { ...envConfig.build });
+          const assetsDir = build.assetsDir || "assets";
+          // Never in the assets folder, which is public even when builds share one.
+          const codeDir = client ? `${assetsDir}/` : "";
+          if (client) build.target ??= getBrowserslistTargets(root);
+          build.copyPublicDir ??= client;
+          build.sourcemap ??= client;
+          const options = (build.rolldownOptions = {
+            ...build.rolldownOptions,
+          });
+          options.output = mergeOutputOptions(
+            {
+              assetFileNames(info) {
+                const name = info.names?.[0] && cleanFileName(info.names[0]);
+                return name
+                  ? `${assetsDir}/${name}-[hash].[ext]`
+                  : `${assetsDir}/_[hash].[ext]`;
+              },
+              entryFileNames(info) {
+                const raw = getEntryFileName(info.name) || info.name;
+                const name = raw && cleanFileName(raw);
+                return `${codeDir}${name ? `${name}-` : "_"}[hash].js`;
+              },
+              chunkFileNames: `${codeDir}_[hash].js`,
+            },
+            options.output,
+          );
         }
 
         // Vite drops top-level `resolve.conditions` for non-client environments,
@@ -663,23 +572,38 @@ export default function markoRun(opts: Options = {}): Plugin[] {
         };
       },
       configResolved(config) {
-        resolvedConfig = config;
-        const {
-          ssr,
-          rolldownOptions: { input },
-        } = config.build;
-        if (typeof ssr === "string") {
-          ssrEntryFiles = [ssr];
-        } else if (typeof input === "string") {
-          ssrEntryFiles = [input];
-        } else if (Array.isArray(input)) {
-          ssrEntryFiles = input;
-        } else if (input) {
-          ssrEntryFiles = Object.values(input);
-        } else {
-          ssrEntryFiles = [];
+        const { ssr, client } = config.environments;
+        entryFilesDir = path.join(
+          root,
+          ENTRY_FILES_DIR,
+          getEntryFilesKey(config.command, root, ssr.build.outDir),
+        );
+        entryFilesDirPosix = normalizePath(entryFilesDir);
+        if (isBuild) {
+          const serverDir = path.resolve(root, ssr.build.outDir);
+          const publicDir = path.resolve(root, client.build.outDir);
+          // The client build would empty this folder, and hosts publish all of it.
+          if (serverDir.startsWith(publicDir + path.sep)) {
+            throw new Error(
+              `The server build folder "${normalizePath(path.relative(root, serverDir))}" is inside the public client folder "${normalizePath(path.relative(root, publicDir))}". Move one of them with \`environments.ssr.build.outDir\` or \`environments.client.build.outDir\`, for example to "dist/server" and "dist/client".`,
+            );
+          }
+          // The server builds first and handles cleanup for a shared directory.
+          sharedAssetsDir = undefined;
+          if (serverDir === publicDir) {
+            client.build.emptyOutDir = false;
+            sharedAssetsDir = path.posix.join(
+              client.build.assetsDir || "assets",
+              "/",
+            );
+          }
+          ssr.define = {
+            ...ssr.define,
+            "import.meta.env.MARKO_RUN_PUBLIC_DIR": JSON.stringify(
+              normalizePath(path.relative(serverDir, publicDir)),
+            ),
+          };
         }
-
         const baseError = config.logger.error;
         config.logger.error = function (msg, options) {
           if (!options?.error?.message) {
@@ -693,6 +617,17 @@ export default function markoRun(opts: Options = {}): Plugin[] {
             );
           }
         };
+      },
+      hotUpdate({ type, file }) {
+        // A removed route must leave the generated router before the SSR
+        // runner imports it again. The watcher reloads the rebuilt modules.
+        if (
+          type === "delete" &&
+          this.environment.name === "ssr" &&
+          file.startsWith(normalizePath(resolvedRoutesDir) + "/") &&
+          matchRoutableFile(path.basename(file))
+        )
+          return [];
       },
       configureServer(_server) {
         devServer = _server;
@@ -719,12 +654,25 @@ export default function markoRun(opts: Options = {}): Plugin[] {
 
                 // Only a change leaves a live module chain to poke. A delete
                 // takes its chain, and an add can leave a stale one behind.
-                const module =
-                  type === "change"
-                    ? devServer.moduleGraph.getModuleById(filename)
-                    : undefined;
-                const importers = module && getImporters(module, filename);
-                if (importers?.size) {
+                const importers = new Set<string>();
+                if (type === "change") {
+                  for (const name in devServer.environments) {
+                    const graph = devServer.environments[name].moduleGraph;
+                    const mod = graph.getModuleById(filename);
+                    if (mod) {
+                      const seen = new Set(mod.importers);
+                      for (const node of seen) {
+                        if (node.id) importers.add(node.id);
+                        for (const importer of node.importers)
+                          seen.add(importer);
+                      }
+                    }
+                  }
+                }
+                if (importers.size) {
+                  // After a syntax error the router only throws, so it has no
+                  // imports that lead here.
+                  importers.add(path.posix.join(root, ROUTER_FILENAME));
                   for (const file of importers) {
                     devServer.watcher.emit("change", file);
                   }
@@ -741,9 +689,7 @@ export default function markoRun(opts: Options = {}): Plugin[] {
                     staleFiles.add(file);
                   }
                   for (const file of staleFiles) {
-                    if (!file.endsWith(".marko")) {
-                      devServer.watcher.emit("change", file);
-                    }
+                    devServer.watcher.emit("change", file);
                   }
                 }
               }
@@ -751,97 +697,93 @@ export default function markoRun(opts: Options = {}): Plugin[] {
           })
           .unwatch(typesDir + "/*");
       },
-      async buildStart(_options) {
-        if (isSSRBuild && shouldEmptyOutDir) {
-          if (fs.existsSync(outputDir)) {
-            fs.rmSync(outputDir, { recursive: true });
-          }
-        }
-
-        if (isBuild && !isSSRBuild) {
-          // The SSR build that ran previously generated the routes and code.
-          try {
-            routeData = await store.read();
-          } catch {
+      buildStart() {
+        if (!isBuild) return;
+        if (this.environment.name === "ssr") {
+          invalidateVirtualFiles();
+          builtEntries = undefined;
+          const {
+            ssr,
+            rolldownOptions: { input = this.environment.config.input },
+          } = this.environment.config.build;
+          if (typeof ssr === "string") sourceEntries = [ssr];
+          else if (typeof input === "string") sourceEntries = [input];
+          else if (Array.isArray(input)) sourceEntries = input;
+          else sourceEntries = input ? Object.values(input) : [];
+        } else if (this.environment.name === "client") {
+          clientBuilt = false;
+          if (!builtEntries)
             this.error(
-              `You must run the "ssr" build before the "browser" build.`,
+              "Build the server before the client with marko-run build or vite build --app.",
             );
-          }
-
-          routes = routeData.routes;
-          times = routeData.times;
-          for (const { key, code } of routeData.files) {
-            virtualFiles.set(key, code);
-          }
-
-          buildVirtualFilesResult = Promise.resolve(routes);
-          renderVirtualFilesResult = Promise.resolve();
-          nativeMagicString = await isNativeMagicStringEnabled(this);
         }
       },
-      async resolveId(importee, importer) {
-        let virtualFilePath: string | undefined;
-        const isDevEntry =
-          !isBuild &&
-          !!importer &&
-          (importer === devEntryFile ||
-            normalizePath(importer) === devEntryFilePosix);
+      resolveId: {
+        filter: { id: /^@marko\/run\/router|^virtual:marko-run|__marko-run__/ },
+        async handler(importee, importer) {
+          let virtualFilePath: string | undefined;
+          const isDevEntry =
+            !isBuild &&
+            !!importer &&
+            (importer === devEntryFile ||
+              normalizePath(importer) === devEntryFilePosix);
 
-        if (importee === "@marko/run/router") {
-          // In dev, module imports get the runtime facade, which defers to
-          // the __marko_run__ global so app code reachable from middleware
-          // can't create an evaluation cycle with the generated router.
-          // The facade's own import loads the router where no dev entry ran.
+          // On full reload the SSR runner requests the resolved extension.
           if (
-            isBuild ||
-            !importer ||
-            isDevEntry ||
-            importer === routerFacadeId
+            importee === "@marko/run/router" ||
+            (!isBuild && importee === "@marko/run/router.js")
           ) {
-            return normalizePath(path.resolve(root, ROUTER_FILENAME));
-          }
-          const facade = await this.resolve(
-            path.resolve(__dirname, "../runtime/router"),
-            importer,
-            { skipSelf: true },
-          );
-          routerFacadeId = facade?.id;
-          return facade;
-        } else if (
-          importee.endsWith(".marko") &&
-          importee.includes(relativeEntryFilesDirPosix)
-        ) {
-          if (!importee.startsWith(root)) {
+            // In dev, app code gets a facade, so it can't form an import cycle with the
+            // router. The facade's own import loads the router where no dev entry ran.
+            if (
+              isBuild ||
+              !importer ||
+              isDevEntry ||
+              importer === routerFacadeId
+            ) {
+              return normalizePath(path.resolve(root, ROUTER_FILENAME));
+            }
+            const facade = await this.resolve(
+              path.resolve(import.meta.dirname, "../runtime/router"),
+              importer,
+              { skipSelf: true },
+            );
+            routerFacadeId = facade?.id;
+            return facade;
+          } else if (importee.startsWith(virtualFilePrefix)) {
+            virtualFilePath = importee.slice(virtualFilePrefix.length + 1);
+            importee = path.resolve(root, virtualFilePath);
+          } else if (
+            isDevEntry &&
+            importee.startsWith(`/${markoRunFilePrefix}`)
+          ) {
             importee = path.resolve(root, "." + importee);
           }
-        } else if (importee.startsWith(virtualFilePrefix)) {
-          virtualFilePath = importee.slice(virtualFilePrefix.length + 1);
-          importee = path.resolve(root, virtualFilePath);
-        } else if (
-          isDevEntry &&
-          importee.startsWith(`/${markoRunFilePrefix}`)
-        ) {
-          importee = path.resolve(root, "." + importee);
-        }
 
-        importee = normalizePath(importee);
+          importee = normalizePath(importee);
 
-        if (!buildVirtualFilesResult) {
-          await buildVirtualFiles();
-        }
-        if (virtualFiles.has(importee)) {
-          return importee;
-        } else if (virtualFilePath) {
-          const filePath = path.resolve(__dirname, "..", virtualFilePath);
-          return await this.resolve(filePath, importer, {
-            skipSelf: true,
-          });
-        }
+          if (!buildVirtualFilesResult) {
+            await buildVirtualFiles();
+          }
+          if (virtualFiles.has(importee)) {
+            return importee;
+          } else if (virtualFilePath) {
+            const filePath = path.resolve(
+              import.meta.dirname,
+              "..",
+              virtualFilePath,
+            );
+            return await this.resolve(filePath, importer, {
+              skipSelf: true,
+            });
+          }
+        },
       },
       async load(id) {
-        if (!renderVirtualFilesResult || virtualFiles.has(id)) {
-          // Virtual files hold empty placeholders until rendering completes, and
-          // the bundler can ask for one while it is still in flight.
+        const isVirtualFile = /[/\\]__marko-run__[^?/\\]+\.js$/.test(id);
+        if (!renderVirtualFilesResult || isVirtualFile) {
+          // These are missing or empty until rendering completes, and one can be
+          // asked for while it is still in flight.
           await renderVirtualFiles(this);
         }
         if (virtualFiles.has(id)) {
@@ -857,7 +799,7 @@ export default function markoRun(opts: Options = {}): Plugin[] {
           ) {
             return "";
           }
-        } else if (/[/\\]__marko-run__[^?/\\]+\.(js|marko)$/.exec(id)) {
+        } else if (isVirtualFile) {
           return "";
         }
       },
@@ -866,68 +808,85 @@ export default function markoRun(opts: Options = {}): Plugin[] {
     {
       name: `${PLUGIN_NAME_PREFIX}:post`,
       enforce: "post",
+      sharedDuringBuild: true,
 
-      async transform(code) {
-        // Only direct `Run.href(...)` calls are supported in client code:
-        // aliasing or destructuring `Run` breaks in production (won't fix).
-        if (
-          isSSRBuild ||
-          !code.includes("Run.href") ||
-          (!isBuild && this.environment.config.consumer !== "client")
-        ) {
-          return;
+      config(config) {
+        // The adapter needs the server entries even if the client has its own input.
+        if (isBuild && !config.builder?.buildApp) {
+          return { builder: { buildApp } };
         }
+      },
 
-        let result!: HrefReplacements;
-        try {
-          result = findHrefReplacements(code, this.parse(code, { lang: "js" }));
-          const { replacements, error } = result;
+      transform: {
+        filter: { code: /Run\.href/ },
+        async handler(code, _id, meta) {
+          if (this.environment.config.consumer !== "client") return;
+          let result!: HrefReplacements;
+          try {
+            result = findHrefReplacements(
+              code,
+              meta.ast ?? this.parse(code, { lang: "js" }),
+            );
+            const { replacements, error } = result;
 
-          if (!error && replacements.length) {
-            const helpers = new Map<string, string>();
-            const { RolldownMagicString } = await loadViteRolldown();
-            const s = new RolldownMagicString(code);
-            for (const replacement of replacements) {
-              for (const { start, end, code } of replacement.edits) {
-                if (code) {
-                  s.overwrite(start, end, code);
-                } else {
-                  s.remove(start, end);
+            if (!error && replacements.length) {
+              const helpers = new Map<string, string>();
+              const native = meta.magicString;
+              const s =
+                native ?? new (await import("magic-string")).default(code);
+              for (const replacement of replacements) {
+                for (const { start, end, code } of replacement.edits) {
+                  if (code) {
+                    s.overwrite(start, end, code);
+                  } else {
+                    s.remove(start, end);
+                  }
+                }
+                if (replacement.helper) {
+                  helpers.set(replacement.helper, replacement.local);
                 }
               }
-              if (replacement.helper) {
-                helpers.set(replacement.helper, replacement.local);
+
+              if (helpers.size) {
+                s.prepend(
+                  `import { ${[...helpers].map(([helper, local]) => (helper === local ? helper : `${helper} as ${local}`)).join(", ")} } from "virtual:marko-run/runtime/url-builder";`,
+                );
               }
+              return native
+                ? { code: native }
+                : {
+                    code: s.toString(),
+                    map: s.generateMap({ hires: "boundary" }).toString(),
+                  };
             }
-
-            if (helpers.size) {
-              s.prepend(
-                `import { ${[...helpers].map(([helper, local]) => (helper === local ? helper : `${helper} as ${local}`)).join(", ")} } from "virtual:marko-run/runtime/url-builder";`,
-              );
-            }
-            return nativeMagicString
-              ? { code: s }
-              : {
-                  code: s.toString(),
-                  map: s.generateMap({ hires: "boundary" }).toString(),
-                };
+          } catch (error) {
+            // The module ships unoptimized with the client runtime for `Run`,
+            // but a regression in this pass must not be invisible.
+            this.warn(`Run.href optimization failed: ${error}`);
+            return {
+              // Appended: imports still run before the body, and no position moves.
+              code: code + '\nimport "virtual:marko-run/runtime/client";',
+              map: null,
+            };
           }
-        } catch (error) {
-          // The module ships unoptimized with the client runtime for `Run`,
-          // but a regression in this pass must not be invisible.
-          this.warn(`Run.href optimization failed: ${error}`);
-          return {
-            // Appended: imports still run before the body, and no position moves.
-            code: code + '\nimport "virtual:marko-run/runtime/client";',
-            map: null,
-          };
-        }
 
-        if (result.error) this.error(result.error.message, result.error.pos);
-        return null;
+          if (result.error) this.error(result.error.message, result.error.pos);
+        },
       },
 
       generateBundle(options, bundle) {
+        if (sharedAssetsDir && this.environment.name === "ssr") {
+          for (const file in bundle) {
+            if (
+              bundle[file].type === "chunk" &&
+              file.startsWith(sharedAssetsDir)
+            ) {
+              this.error(
+                `Your assets folder would publish your server code, because "${this.environment.config.build.outDir}" holds both builds and the server would write "${file}". Name server files outside "${sharedAssetsDir}", or build the client to its own folder with \`environments.client.build.outDir\`.`,
+              );
+            }
+          }
+        }
         if (options.sourcemap && options.sourcemap !== "inline") {
           // Drop source maps whose source file is not in the bundle.
           for (const key of Object.keys(bundle)) {
@@ -938,47 +897,37 @@ export default function markoRun(opts: Options = {}): Plugin[] {
         }
       },
       async writeBundle(options, bundle) {
-        if (isSSRBuild) {
-          const builtEntries = Object.values(bundle).reduce<string[]>(
-            (acc, item) => {
-              if (item.type === "chunk" && item.isEntry) {
-                acc.push(path.join(options.dir!, item.fileName));
-              }
-              return acc;
-            },
-            [],
-          );
-
-          routeData = {
-            routes,
-            files: [],
-            times,
-            builtEntries,
-            sourceEntries: ssrEntryFiles,
-          };
-          for (const [key, code] of virtualFiles) {
-            routeData.files.push({ key, code });
+        if (this.environment.name === "ssr") {
+          builtEntries = [];
+          for (const fileName in bundle) {
+            const item = bundle[fileName];
+            if (item.type === "chunk" && item.isEntry) {
+              builtEntries.push(path.join(options.dir!, item.fileName));
+            }
           }
-
-          store.write(routeData);
-
-          await opts?.emitRoutes?.(routes.list);
-        } else {
-          logRoutesTable(routes, [...externalRoutes], bundle);
+          await emitRoutes();
+        } else if (this.environment.name === "client") {
+          clientBuilt = true;
+          logRoutesTable(routes, [...externalRoutes.values()], bundle);
         }
       },
       async closeBundle() {
-        if (isBuild && !isSSRBuild) {
-          if (fs.existsSync(entryFilesDir)) {
-            fs.rmSync(entryFilesDir, { recursive: true });
-          }
+        if (!isBuild) return;
+        const { name } = this.environment;
+        // The client still needs what a successful server build generated.
+        if (name === "client" || (name === "ssr" && !builtEntries)) {
+          fs.rmSync(entryFilesDir, { recursive: true, force: true });
+          removeEmptyDirs(path.dirname(entryFilesDir), typesDir);
+        }
 
-          if (adapter?.buildEnd && routes) {
+        if (name === "client") {
+          // This hook also runs when the build failed.
+          if (clientBuilt && adapter?.buildEnd && routes && builtEntries) {
             await adapter.buildEnd({
               routes,
-              config: resolvedConfig,
-              builtEntries: routeData.builtEntries,
-              sourceEntries: routeData.sourceEntries,
+              config: this.environment.config,
+              builtEntries,
+              sourceEntries,
             });
           }
         }
@@ -1064,35 +1013,49 @@ export const defaultConfigPlugin: Plugin = {
   },
 };
 
+async function buildApp(builder: ViteBuilder) {
+  const { ssr, client } = builder.environments;
+  if (!ssr || !client) return;
+  await builder.build(ssr);
+  for (const env of Object.values(builder.environments)) {
+    if (env !== client && env !== ssr) await builder.build(env);
+  }
+  await builder.build(client);
+}
+
+/** The `build.target` name for each browserslist name that has one. */
+const targetBrowsers: Record<string, string | undefined> = {
+  and_chr: "chrome",
+  and_ff: "firefox",
+  android: "chrome",
+  chrome: "chrome",
+  edge: "edge",
+  firefox: "firefox",
+  ie: "ie",
+  ios_saf: "ios",
+  node: "node",
+  opera: "opera",
+  safari: "safari",
+};
+
 function getBrowserslistTargets(path: string) {
-  const browserslistTarget = browserslist(undefined, { path });
-  if (browserslistTarget.length) {
-    const versions = new Map<string, number>();
-    for (const target of resolveToEsbuildTarget(browserslistTarget, {
-      printUnknownTargets: false,
-    })) {
-      const index = /\d/.exec(target)?.index;
-      if (index) {
-        const browser = target.slice(0, index);
-        const version = Number(target.slice(index));
-        const existingVersion = versions.get(browser);
-        if (!existingVersion || version < existingVersion) {
-          versions.set(browser, version);
-        }
-      }
+  const versions = new Map<string, number>();
+  for (const entry of browserslist(undefined, { path })) {
+    const [name, range] = entry.split(" ");
+    const browser = targetBrowsers[name];
+    // The low end of a range like `13.4-13.7`.
+    const version = range === "all" ? 1 : parseFloat(range);
+    if (browser && version < (versions.get(browser) ?? Infinity)) {
+      versions.set(browser, version);
     }
-    if (versions.size) {
-      const targets = [];
-      for (const [browser, version] of versions) {
-        targets.push(browser + version);
-      }
-      return targets;
-    }
+  }
+  if (versions.size) {
+    return [...versions].map(([browser, version]) => browser + version);
   }
 }
 
 function mergeOutputOptions(
-  defaults: Rolldown.OutputOptions | Rolldown.OutputOptions[],
+  defaults: Rolldown.OutputOptions,
   existing: Rolldown.OutputOptions | Rolldown.OutputOptions[] | undefined,
 ): Rolldown.OutputOptions | Rolldown.OutputOptions[] {
   if (!existing) {
@@ -1109,19 +1072,22 @@ function mergeOutputOptions(
   };
 }
 
-/** Vite 8.4 replaces `css.devSourcemap` with `dev.sourcemap.css`. */
-function readsDevCssSourcemap(viteVersion: string) {
-  const [major, minor] = viteVersion.split(".").map(Number);
-  return major > 8 || (major === 8 && minor >= 4);
+/**
+ * Names the folder an app's entries are generated in. A dev server and builds to
+ * other outputs can run at once, so each has its own. It is the same every time
+ * because module ids, and so asset names, include it.
+ */
+function getEntryFilesKey(command: string, root: string, outDir: string) {
+  const output = normalizePath(path.relative(root, path.resolve(root, outDir)));
+  const hash = createHash("sha256").update(output).digest("hex").slice(0, 8);
+  return `${command}-${hash}`;
 }
 
-async function globFileExists(root: string, pattern: string) {
-  return (await glob(pattern, { root })).length > 0;
-}
-
-async function ensureDir(dir: string) {
-  if (!fs.existsSync(dir)) {
-    await fs.promises.mkdir(dir, { recursive: true });
+function removeEmptyDirs(...dirs: string[]) {
+  try {
+    for (const dir of dirs) fs.rmdirSync(dir);
+  } catch {
+    // It still holds the generated types or another build's entries.
   }
 }
 
@@ -1147,18 +1113,4 @@ function getPlugin(config: ResolvedConfig):
   return config.plugins.find(
     (plugin) => plugin.name === `${PLUGIN_NAME_PREFIX}:pre`,
   );
-}
-
-function getImporters(
-  module: ModuleNode,
-  fileName: string,
-  seen: Set<string> = new Set(),
-) {
-  for (const importer of module.importers) {
-    if (importer.id && !seen.has(importer.id)) {
-      seen.add(importer.id);
-      getImporters(importer, fileName, seen);
-    }
-  }
-  return seen;
 }

@@ -1,40 +1,18 @@
-/** The names a module exports, from the program Rollup parsed it into. */
-export function getExportIdentifiers(astProgramNode: any): string[] {
-  const result: string[] = [];
+import { parse } from "vite";
 
-  if (astProgramNode?.type === "Program") {
-    for (const node of astProgramNode.body) {
-      if (node.type === "ExportNamedDeclaration") {
-        const { declaration, specifiers } = node;
-
-        if (declaration) {
-          if (declaration.type === "FunctionDeclaration" && declaration.id) {
-            // export function foo() {}
-            result.push(declaration.id.name);
-          } else if (declaration.type === "VariableDeclaration") {
-            // export const foo = () => {}, bar;
-            for (const declarator of declaration.declarations) {
-              if (declarator.id.type === "Identifier") {
-                result.push(declarator.id.name);
-              }
-            }
-          }
-        } else if (specifiers) {
-          for (const specifier of specifiers) {
-            if (
-              specifier.type === "ExportSpecifier" &&
-              specifier.exported.type === "Identifier"
-            ) {
-              // export { foo, baz as bar  }
-              result.push(specifier.exported.name);
-            }
-          }
-        }
-      } else if (node.type === "ExportDefaultDeclaration") {
-        result.push("default");
-      }
-    }
+/** The names a JavaScript module exports. */
+export async function parseExports(code: string) {
+  const { module, errors } = await parse("module.js", code);
+  if (errors.length) {
+    throw new SyntaxError(errors[0].codeframe ?? errors[0].message);
   }
 
-  return result;
+  const names: string[] = [];
+  for (const { entries } of module.staticExports) {
+    for (const { exportName } of entries) {
+      if (exportName.kind === "Default") names.push("default");
+      else if (exportName.name) names.push(exportName.name);
+    }
+  }
+  return names;
 }

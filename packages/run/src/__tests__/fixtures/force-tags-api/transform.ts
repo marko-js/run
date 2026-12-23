@@ -1,9 +1,9 @@
-import { types as t } from "@marko/compiler";
+import * as t from "@marko/compiler/types";
 
 export default {
   Program(program: t.NodePath<t.Program>) {
     if (
-      /dist[\\/]\.marko-run[\\/].+(?<!entry)\.marko$/.test(
+      /\.marko-run[\\/]entries[\\/].+(?<!entry)\.marko$/.test(
         program.hub.file.opts.filename,
       )
     ) {

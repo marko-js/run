@@ -71,7 +71,8 @@ export async function spawnServer(
 
   // Join the command and args into a single string rather than passing an
   // args array alongside `shell: true`, which Node deprecates (DEP0190).
-  const proc = cp.spawn([cmd, ...args].join(" "), {
+  const quoted = args.map((arg) => `"${arg}"`);
+  const proc = cp.spawn([cmd, ...quoted].join(" "), {
     cwd,
     shell: true,
     stdio,
@@ -100,7 +101,6 @@ export async function spawnServerWorker(
   args: string[] = [],
   port: number = 0,
   env?: string | Record<string, string>,
-  wait: boolean = true,
 ): Promise<Worker> {
   if (port <= 0) {
     port = await getAvailablePort();
@@ -121,18 +121,15 @@ export async function spawnServerWorker(
       ...process.env,
       PORT: `${port}`,
     });
-    if (wait) {
-      return new Promise<Worker>((resolve) => {
-        function ready(message: any) {
-          if (message === "ready") {
-            worker.off("message", ready);
-            resolve(worker);
-          }
+    return new Promise<Worker>((resolve) => {
+      function ready(message: any) {
+        if (message === "ready") {
+          worker.off("message", ready);
+          resolve(worker);
         }
-        worker.on("message", ready);
-      });
-    }
-    return worker;
+      }
+      worker.on("message", ready);
+    });
   } finally {
     cluster.settings.exec = originalExec;
     cluster.settings.execArgv = originalArgs;

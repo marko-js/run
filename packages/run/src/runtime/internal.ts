@@ -586,14 +586,6 @@ export function noContent() {
   });
 }
 
-export function notHandled() {
-  throw null;
-}
-
-export function notMatched() {
-  return null;
-}
-
 // A lazy body, so constructing the `Response` pulls nothing and the node adapter
 // can take the render instead (see `kRender`). Must stay `iterator`'s only reader.
 function toResponseBody(

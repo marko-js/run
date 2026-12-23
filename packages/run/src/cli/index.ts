@@ -39,14 +39,14 @@ prog
     const cwd = process.cwd();
     const args = process.argv.slice(entry ? 4 : 3);
     const config = await getViteConfig(cwd, opts.config);
-    await build(entry, cwd, config, opts.output, opts.env);
+    const built = await build(entry, cwd, config, opts.output, opts.env);
     await preview(
+      built,
       entry,
       opts.file,
       cwd,
       config,
       opts.port,
-      opts.output,
       opts.env,
       args,
     );

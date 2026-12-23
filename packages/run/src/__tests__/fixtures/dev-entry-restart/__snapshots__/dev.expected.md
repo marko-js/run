@@ -21,8 +21,11 @@ ctx=>editLayoutWithoutRestart(ctx)
 ctx=>editViteConfig(ctx)
 
 # Step 3
-ctx=>changeServerLabel(ctx,"third")
+ctx=>repairViteConfig(ctx)
 
 # Step 4
+ctx=>changeServerLabel(ctx,"third")
+
+# Step 5
 ctx=>restoreAndSettle(ctx)
 

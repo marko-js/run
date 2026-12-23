@@ -1,8 +1,12 @@
 import { getDevGlobal, resolveAdapter } from "@marko/run/adapter";
-import plugin, { defaultConfigPlugin } from "@marko/run/vite";
-import net from "net";
+import plugin, { defaultConfigPlugin, getAvailablePort } from "@marko/run/vite";
 import path from "path";
-import { createServer, normalizePath, resolveConfig } from "vite";
+import {
+  createServer,
+  isRunnableDevEnvironment,
+  normalizePath,
+  resolveConfig,
+} from "vite";
 
 let loader;
 
@@ -45,7 +49,20 @@ async function start(entry, config) {
     config.plugins = plugins;
   }
 
-  globalThis.__marko_run_vite_config__ = config;
+  // The worker owns config restarts. Keep its middleware serving requests
+  // on the current runner until the replacement worker is listening.
+  globalThis.__marko_run_vite_config__ = {
+    ...config,
+    plugins: [
+      ...(config.plugins || []),
+      {
+        name: "marko-run:worker-middleware",
+        configureServer(server) {
+          server.watcher.unwatch(server.config.configFileDependencies);
+        },
+      },
+    ],
+  };
 
   loader = await createServer({
     ...config,
@@ -53,26 +70,28 @@ async function start(entry, config) {
       ...(config.plugins || []),
       restartOnEntryChange(path.resolve(config.root, entry)),
     ],
+    // Entry edits start a fresh worker. Running the entry twice binds its port twice.
+    server: { ...config.server, hmr: false },
     ssr: { external: ["@marko/run/router"] },
   });
 
   const port = await getAvailablePort();
   await loader.listen(port);
 
-  loader.ssrLoadModule(entry).catch((err) => {
-    loader.ssrFixStacktrace(err);
-
+  const { ssr } = loader.environments;
+  if (!isRunnableDevEnvironment(ssr)) {
+    throw new Error("The Node dev worker needs a runnable SSR environment.");
+  }
+  ssr.runner.import(entry).catch((err) => {
     console.error(err);
 
     const devGlobal = getDevGlobal();
     for (const devServer of devGlobal.devServers) {
       const { message, stack = "" } = err;
-      devServer.ws.send(
-        JSON.stringify({
-          type: "error",
-          err: { message, stack },
-        }),
-      );
+      devServer.environments.client.hot.send({
+        type: "error",
+        err: { message, stack },
+      });
     }
   });
 }
@@ -80,7 +99,7 @@ async function start(entry, config) {
 async function shutdown() {
   const devGlobal = getDevGlobal();
   for (const devServer of devGlobal.devServers) {
-    devServer.ws.send({ type: "full-reload" });
+    devServer.environments.client.hot.send({ type: "full-reload" });
   }
   devGlobal.clear();
   await loader?.close();
@@ -92,20 +111,22 @@ async function shutdown() {
  */
 function restartOnEntryChange(entryFile) {
   const entryId = normalizePath(entryFile);
-  let requested = false;
+  let request;
   return {
     name: "marko-run:dev-entry-restart",
     configureServer(server) {
       server.watcher.on("change", (changedFile) => {
         const file = normalizePath(changedFile);
         if (
-          !requested &&
-          process.connected &&
-          (isConfigFile(server.config, file) ||
-            importsFile(server.moduleGraph, entryId, file))
+          isConfigFile(server.config, file) ||
+          importsFile(server.environments.ssr.moduleGraph, entryId, file)
         ) {
-          requested = true;
-          process.send("restart");
+          // One request for files saved together. Later edits ask again, since
+          // this worker keeps serving when its replacement fails to start.
+          clearTimeout(request);
+          request = setTimeout(() => {
+            if (process.connected) process.send("restart");
+          }, 50);
         }
       });
     },
@@ -133,13 +154,4 @@ function importsFile(moduleGraph, entryId, file) {
     }
   }
   return false;
-}
-
-async function getAvailablePort() {
-  return new Promise((resolve) => {
-    const server = net.createServer().listen(0, () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 }

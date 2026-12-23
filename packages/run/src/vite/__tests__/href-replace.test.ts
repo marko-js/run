@@ -1,10 +1,8 @@
 import assert from "assert";
-import { parseSync, type Rolldown } from "vite";
+import MagicString from "magic-string";
+import { parseSync } from "vite";
 
 import { findHrefReplacements } from "../utils/href-replace";
-import { loadViteRolldown } from "../utils/vite-rolldown";
-
-let RolldownMagicString: typeof Rolldown.RolldownMagicString;
 
 function apply(code: string) {
   const ast = parseSync("test.js", code, {
@@ -13,7 +11,7 @@ function apply(code: string) {
   });
   const { replacements } = findHrefReplacements(code, ast.program);
   if (replacements.length) {
-    const s = new RolldownMagicString(code);
+    const s = new MagicString(code);
     for (const { edits } of replacements) {
       for (const { start, end, code } of edits) {
         if (code) {
@@ -29,10 +27,13 @@ function apply(code: string) {
 }
 
 describe("href-replace", () => {
-  before(async () => {
-    ({ RolldownMagicString } = await loadViteRolldown());
+  it("keeps parameter getters and methods for runtime evaluation", () => {
+    for (const property of ["get id() { return 1 }", "id() { return 1 }"]) {
+      const code = `Run.href("/items/$id", { params: { ${property} } })`;
+      const output = apply(code);
+      assert.ok(output.includes(property));
+    }
   });
-
   describe("shadowed Run bindings", () => {
     it("does not rewrite when Run is a local variable", () => {
       const code = `const Run = { href: (p) => p };\nexport const url = Run.href("/foo/bar");`;

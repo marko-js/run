@@ -10,7 +10,7 @@ async function headRequest({ page }: StepContext) {
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "");
   // Give the handler's promise time to reject.
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => setTimeout(resolve, 150));
 }
 
 async function getRequest({ page }: StepContext) {

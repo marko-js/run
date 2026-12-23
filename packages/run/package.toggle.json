@@ -2,8 +2,7 @@
   "exports": {
     ".": {
       "types": "./dist/runtime/index.d.ts",
-      "import": "./dist/runtime/index.js",
-      "require": "./dist/runtime/index.cjs"
+      "default": "./dist/runtime/index.js"
     },
     "./cheatsheet.md": "./cheatsheet.md",
     "./namespace": {
@@ -11,23 +10,19 @@
     },
     "./router": {
       "types": "./dist/runtime/router.d.ts",
-      "import": "./dist/runtime/router.js",
-      "require": "./dist/runtime/router.cjs"
+      "default": "./dist/runtime/router.js"
     },
     "./vite": {
       "types": "./dist/vite/index.d.ts",
-      "import": "./dist/vite/index.js",
-      "require": "./dist/vite/index.cjs"
+      "default": "./dist/vite/index.js"
     },
     "./adapter/middleware": {
       "types": "./dist/adapter/middleware.d.ts",
-      "import": "./dist/adapter/middleware.js",
-      "require": "./dist/adapter/middleware.cjs"
+      "default": "./dist/adapter/middleware.js"
     },
     "./adapter": {
       "types": "./dist/adapter/index.d.ts",
-      "import": "./dist/adapter/index.js",
-      "require": "./dist/adapter/index.cjs"
+      "default": "./dist/adapter/index.js"
     }
   },
   "types": "./dist/runtime/index.d.ts",

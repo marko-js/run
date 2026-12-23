@@ -1,6 +1,6 @@
 import assert from "assert";
 import { execFileSync } from "child_process";
-import { build, type BuildOptions } from "esbuild";
+import { build } from "esbuild";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -9,8 +9,7 @@ import url from "url";
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const source = path.join(__dirname, "../runtime/router.ts");
 
-// A CommonJS consumer of the published `@marko/run/router`: `require` gets the
-// cjs build, whose lazy `import()` gets the esm one, as the package exports map.
+// A CommonJS consumer of the published `@marko/run/router`.
 describe("router facade (CommonJS)", () => {
   let dir: string;
 
@@ -23,32 +22,18 @@ describe("router facade (CommonJS)", () => {
       JSON.stringify({
         name: "@marko/run",
         type: "module",
-        exports: {
-          "./router": { import: "./router.js", require: "./router.cjs" },
-        },
+        exports: { "./router": "./router.js" },
       }),
     );
     // As scripts/build.ts builds the runtime entries.
-    const opts: BuildOptions = {
+    await build({
       entryPoints: [source],
       bundle: true,
+      format: "esm",
       platform: "node",
-      target: ["node14"],
-      external: ["@marko/run/router"],
-      logLevel: "silent",
-    };
-    await Promise.all([
-      build({
-        ...opts,
-        format: "cjs",
-        outfile: path.join(pkgDir, "router.cjs"),
-      }),
-      build({
-        ...opts,
-        format: "esm",
-        outfile: path.join(pkgDir, "router.js"),
-      }),
-    ]);
+      packages: "external",
+      outfile: path.join(pkgDir, "router.js"),
+    });
   });
 
   after(() => {
