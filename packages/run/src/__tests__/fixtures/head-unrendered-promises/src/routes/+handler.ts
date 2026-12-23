@@ -4,6 +4,6 @@ export const GET = Run.GET({}, (_ctx, next) => {
 
 function loadReviews() {
   return new Promise<string>((_resolve, reject) => {
-    setTimeout(() => reject(new Error("reviews unavailable")), 10);
+    setTimeout(() => reject(new Error("reviews unavailable")), 100);
   });
 }

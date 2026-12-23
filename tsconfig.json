@@ -12,6 +12,7 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
+    // Apps need this for our published types too; `node16` won't resolve them (won't fix).
     "moduleResolution": "bundler",
     "noUnusedParameters": true,
     "allowUnusedLabels": false,

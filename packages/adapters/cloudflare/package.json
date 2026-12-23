@@ -22,16 +22,22 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -b && tsx scripts/build.ts",
+    "build": "tsc -b && node ../../../scripts/build-adapter.ts",
     "test": ""
   },
   "dependencies": {
     "@cloudflare/vite-plugin": "^1.43.0",
     "@cloudflare/workers-types": "^4.20241106.0"
   },
+  "devDependencies": {
+    "@marko/run": "workspace:*"
+  },
   "peerDependencies": {
-    "@marko/run": "^0.11.14",
+    "@marko/run": "^0.12",
     "wrangler": "^4.107.0"
+  },
+  "engines": {
+    "node": ">=22.15.0"
   },
   "logo": {
     "url": "https://github.com/marko-js/run/raw/main/assets/marko-run.png"

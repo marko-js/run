@@ -3,7 +3,6 @@ export type {
   Adapter,
   AdapterConfig,
   BuiltRoutes,
-  ExplorerData,
   ExternalRoutes,
   HttpVerb,
   Options,
@@ -12,7 +11,6 @@ export type {
   RoutableFile,
   RoutableFileType,
   Route,
-  RouteGenerationData,
 } from "./types";
 export { getMetaDataForVerb } from "./utils/meta-data";
 export {
@@ -22,5 +20,4 @@ export {
   parseEnv,
   type SpawnedServer,
   spawnServer,
-  spawnServerWorker,
 } from "./utils/server";

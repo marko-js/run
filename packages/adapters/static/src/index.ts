@@ -13,14 +13,12 @@ import { createServer, type ServerResponse } from "http";
 import type { AddressInfo } from "net";
 import path from "path";
 import sirv from "sirv";
-import { Pool } from "undici";
-import { fileURLToPath, pathToFileURL } from "url";
+import { pathToFileURL } from "url";
 import zlib from "zlib";
 
 import createCrawler from "./crawler";
 
-const __dirname = fileURLToPath(path.dirname(import.meta.url));
-const defaultEntry = path.join(__dirname, "default-entry");
+const defaultEntry = path.join(import.meta.dirname, "default-entry");
 
 export interface Options {
   /**
@@ -77,14 +75,15 @@ export default function staticAdapter(options: Options = {}): Adapter {
     },
 
     startPreview({ options }) {
-      const { dir, port, envFile } = options;
+      const { dir, clientDir, port, envFile } = options;
       envFile && loadEnv(envFile);
 
       const compress = compression({
         flush: zlib.constants.Z_PARTIAL_FLUSH,
         threshold: 500,
       });
-      const staticServe = sirv(path.join(dir, "public"), {
+      // Run 0.11 doesn't pass `clientDir`.
+      const staticServe = sirv(clientDir || path.join(dir, "public"), {
         extensions: ["html"],
         setHeaders(res, pathname) {
           if (pathname === "/404") {
@@ -121,7 +120,16 @@ export default function staticAdapter(options: Options = {}): Adapter {
       });
     },
 
-    async buildEnd({ routes, builtEntries, sourceEntries }) {
+    async buildEnd({ config, routes, builtEntries, sourceEntries }) {
+      const publicDir = path.resolve(config.root, config.build.outDir);
+      if (
+        builtEntries.some((entry) => entry.startsWith(publicDir + path.sep))
+      ) {
+        throw new Error(
+          `A static host would publish your server code, because "${config.build.outDir}" holds both builds. Build the client to its own folder with \`environments.client.build.outDir\`.`,
+        );
+      }
+
       const { envFile } = adapterConfig;
 
       const pathsToVisit: string[] = [];
@@ -159,7 +167,7 @@ export default function staticAdapter(options: Options = {}): Adapter {
             return response || new Response(null, { status: 404 });
           },
           {
-            out: path.join(path.dirname(builtEntries[0]), "public"),
+            out: publicDir,
             notFoundPath: routes.special["404"]
               ? "404" + (trailingSlash ? "/" : "")
               : undefined,
@@ -170,34 +178,18 @@ export default function staticAdapter(options: Options = {}): Adapter {
       } else {
         const port = await getAvailablePort();
         const origin = `http://localhost:${port}`;
-        const client = new Pool(origin);
 
         const server = await spawnServer(
-          `node ${builtEntries[0]}`,
+          `node "${builtEntries[0]}"`,
           [],
           port,
           envFile,
         );
         const crawler = createCrawler(
-          async (request) => {
-            const url = new URL(request.url, origin);
-            const headers: Record<string, string> = {};
-            request.headers.forEach((value, key) => {
-              headers[key] = value;
-            });
-            const responseData = await client.request({
-              path: url.pathname + url.search,
-              method: request.method as any,
-              signal: request.signal,
-              headers,
-            });
-            return new Response(responseData.body as any, {
-              status: responseData.statusCode,
-              headers: responseData.headers as Record<string, string>,
-            });
-          },
+          (request) => fetch(request, { redirect: "manual" }),
           {
             origin,
+            out: publicDir,
             notFoundPath: routes.special["404"]
               ? "404" + (trailingSlash ? "/" : "")
               : undefined,
@@ -208,7 +200,6 @@ export default function staticAdapter(options: Options = {}): Adapter {
         try {
           await crawler.crawl(pathsToVisit);
         } finally {
-          await client.close();
           server.close();
         }
       }

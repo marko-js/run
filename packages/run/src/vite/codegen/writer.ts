@@ -6,7 +6,6 @@ export interface Writer {
   writeLines(...lines: string[]): Writer;
   writeBlockStart(data: string): Writer;
   writeBlockEnd(data: string): Writer;
-  writeBlock(start: string, lines: string[], end: string): Writer;
 }
 
 export interface WriterOptions {
@@ -85,12 +84,6 @@ export function createWriter(
       writer.indent--;
       writer.writeLines(data);
       return writer;
-    },
-    writeBlock(start, lines, end) {
-      return writer
-        .writeBlockStart(start)
-        .writeLines(...lines)
-        .writeBlockEnd(end);
     },
     branch(name) {
       const existing = openWriters.get(name);

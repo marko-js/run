@@ -6,7 +6,7 @@ export default (): Adapter => {
     ...baseAdapter(),
     name: 'custom-adapter',
     isEntryTemplate({ template }) {
-      return micromatch.isMatch(template, "**/src/pages/**/*.marko");
+      return micromatch.isMatch(template, "**/src/pages/**/*.marko", { dot: true });
     }
   }
 }

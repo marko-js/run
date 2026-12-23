@@ -40,17 +40,20 @@ export default defineConfig({
 
 This package provides two different middlewares. Both middleware handle converting Connect-style requests to [WHATWG requests](https://fetch.spec.whatwg.org/#request-class) and similarly writing [WHATWG responses](https://fetch.spec.whatwg.org/#response-class) back to the Connect response.
 
+The build puts this server in `dist` and your app's browser files in `dist/public`, so serve that folder too.
+
 ### Router Middleware
 
 This middleware fully handles requests that match a route.
 
 ```ts
 // my-app-server.ts
+import path from "node:path";
 import express from "express";
 import { routerMiddleware } from "@marko/run-adapter-node/middleware";
 
 express()
-  .use("/assets", express.static("assets"))
+  .use(express.static(path.join(import.meta.dirname, "public")))
   .use(routerMiddleware()) // register the router middleware
   .listen(8080);
 ```
@@ -61,11 +64,12 @@ This middleware attaches the matched route onto the request object where it can 
 
 ```ts
 // my-app-server.ts
+import path from "node:path";
 import express from "express";
 import { matchMiddleware } from "@marko/run-adapter-node/middleware";
 
 express()
-  .use("/assets", express.static("assets"))
+  .use(express.static(path.join(import.meta.dirname, "public")))
   .use(matchMiddleware()) // register the match middleware
   // ...other middleware here
   .use((req, res, next) => {

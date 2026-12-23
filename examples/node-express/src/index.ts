@@ -12,7 +12,8 @@ console.time("Start");
 
 express()
   .use(compressionMiddleware())
-  .use("/assets", express.static(path.join(__dirname, "assets")))
+  // The build puts the browser files in `public`, beside this file.
+  .use(express.static(path.join(__dirname, "public")))
   .use(routerMiddleware())
   .listen(PORT, () => {
     console.log("listening");

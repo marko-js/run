@@ -8,7 +8,7 @@
   Loading...
   <script
     async=""
-    src="/dist/.marko-run/other.client-[hash].marko"
+    src="/.marko-run/entries/serve-bcae0416/other.client-[hash].marko"
     type="module"
   />
 </div>

@@ -128,7 +128,7 @@ export function createMiddleware(
 
     try {
       if (
-        (!process.env.NODE_ENV || process.env.NODE_ENV === "development") &&
+        process.env.NODE_ENV !== "production" &&
         globalThis.__marko_run_dev__ &&
         req.headers.accept?.includes("text/html")
       ) {
@@ -256,7 +256,7 @@ export function createMiddleware(
           ? err
           : new Error("Unknown error handling request");
 
-      if (!process.env.NODE_ENV || process.env.NODE_ENV === "development") {
+      if (process.env.NODE_ENV !== "production") {
         if (error.cause && !error.message) {
           error.message = (error.cause as any).message;
           error.stack ||= (error.cause as any).stack;

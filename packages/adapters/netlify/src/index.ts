@@ -4,7 +4,6 @@ import baseAdapter, {
 } from "@marko/run/adapter";
 import { execSync, spawn } from "child_process";
 import path from "path";
-import { fileURLToPath } from "url";
 
 import { createDevPlatform, isFallthrough } from "./dev-platform";
 
@@ -13,9 +12,11 @@ export type {
   NetlifyFunctionsPlatformInfo,
 } from "./types";
 
-const __dirname = fileURLToPath(path.dirname(import.meta.url));
-const defaultEdgeEntry = path.join(__dirname, "default-edge-entry");
-const defaultFunctionsEntry = path.join(__dirname, "default-functions-entry");
+const defaultEdgeEntry = path.join(import.meta.dirname, "default-edge-entry");
+const defaultFunctionsEntry = path.join(
+  import.meta.dirname,
+  "default-functions-entry",
+);
 
 export interface Options {
   edge?: boolean;
@@ -27,16 +28,20 @@ export default function netlifyAdapter(options: Options = {}): Adapter {
     getEntryHandler,
   });
   const defaultEntry = options.edge ? defaultEdgeEntry : defaultFunctionsEntry;
+  let isBuild = false;
   return {
     name: "netlify-adapter",
 
-    viteConfig(config) {
-      if (config.build?.ssr) {
+    configure(config) {
+      isBuild = config.isBuild;
+    },
+
+    viteConfig() {
+      if (isBuild) {
         return {
           ssr: {
             target: options.edge ? "webworker" : "node",
             resolve: {
-              dedupe: ["marko"],
               conditions: options.edge
                 ? [
                     "worker",
@@ -60,6 +65,17 @@ export default function netlifyAdapter(options: Options = {}): Adapter {
 
     startDev,
 
+    buildEnd({ config, builtEntries }) {
+      const publicDir = path.resolve(config.root, config.build.outDir);
+      if (
+        builtEntries.some((entry) => entry.startsWith(publicDir + path.sep))
+      ) {
+        throw new Error(
+          `Netlify would publish your server code, because "${config.build.outDir}" holds both builds. Build the client to its own folder with \`environments.client.build.outDir\`.`,
+        );
+      }
+    },
+
     async startPreview({ options: previewOptions }) {
       assertNetlifyCLI();
 
@@ -68,7 +84,8 @@ export default function netlifyAdapter(options: Options = {}): Adapter {
       const args = [
         "dev",
         "--dir",
-        path.join(previewOptions.dir, "public"),
+        // Run 0.11 doesn't pass `clientDir`.
+        previewOptions.clientDir || path.join(previewOptions.dir, "public"),
         "--port",
         port.toString(),
         "--cwd",
@@ -83,7 +100,8 @@ export default function netlifyAdapter(options: Options = {}): Adapter {
 
       // Join the command and args into a single string rather than passing an
       // args array alongside `shell: true`, which Node deprecates (DEP0190).
-      const proc = spawn(["netlify", ...args].join(" "), {
+      const quoted = args.map((arg) => `"${arg}"`);
+      const proc = spawn(["netlify", ...quoted].join(" "), {
         cwd,
         env: options.edge
           ? { ...process.env, DENO_TLS_CA_STORE: "mozilla,system" }

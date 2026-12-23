@@ -7,25 +7,14 @@ import type { Adapter } from "../types";
 type DevSourcemap = NonNullable<UserConfig["dev"]>["sourcemap"];
 
 describe("dev css sourcemaps", () => {
-  for (const viteVersion of ["8.4.0", "9.0.0"]) {
-    it(`should enable them with dev.sourcemap.css on vite ${viteVersion}`, async () => {
-      const config = await runConfigHook(viteVersion);
-
-      assert.equal(config.css?.devSourcemap, undefined);
-      assert.deepEqual(config.dev?.sourcemap, { css: true });
-    });
-  }
-
-  it("should enable them with css.devSourcemap before vite 8.4", async () => {
-    const config = await runConfigHook("8.3.8");
-
-    assert.equal(config.css?.devSourcemap, true);
-    assert.equal(config.dev?.sourcemap, undefined);
+  it("enables dev.sourcemap.css by default", async () => {
+    const config = await runConfigHook();
+    assert.deepEqual(config.dev?.sourcemap, { css: true });
   });
 
   for (const sourcemap of [false, { css: false }]) {
     it(`should keep a dev.sourcemap of ${JSON.stringify(sourcemap)} from the project`, async () => {
-      const config = await runConfigHook("8.4.0", { dev: { sourcemap } });
+      const config = await runConfigHook({ dev: { sourcemap } });
 
       assert.equal(config.css?.devSourcemap, undefined);
       assert.equal(config.dev?.sourcemap, undefined);
@@ -33,13 +22,13 @@ describe("dev css sourcemaps", () => {
   }
 
   it("should add css to a dev.sourcemap object from the adapter", async () => {
-    const config = await runConfigHook("8.4.0", {}, adapterWith({ js: false }));
+    const config = await runConfigHook({}, adapterWith({ js: false }));
 
     assert.deepEqual(config.dev?.sourcemap, { js: false, css: true });
   });
 
   it("should keep a boolean dev.sourcemap from the adapter", async () => {
-    const config = await runConfigHook("8.4.0", {}, adapterWith(false));
+    const config = await runConfigHook({}, adapterWith(false));
 
     assert.equal(config.dev?.sourcemap, false);
   });
@@ -53,7 +42,6 @@ function adapterWith(sourcemap: DevSourcemap): Adapter {
 }
 
 async function runConfigHook(
-  viteVersion: string,
   userConfig: UserConfig = {},
   adapter: Adapter | null = null,
 ) {
@@ -61,12 +49,10 @@ async function runConfigHook(
     ({ name }) => name === "marko-run-vite:pre",
   )!;
   const config = plugin.config as (
-    this: { meta: { viteVersion: string } },
     config: UserConfig,
     env: ConfigEnv,
   ) => Promise<UserConfig>;
-  return config.call(
-    { meta: { viteVersion } },
+  return config(
     { root: process.cwd(), logLevel: "silent", ...userConfig },
     { command: "serve", mode: "development" },
   );

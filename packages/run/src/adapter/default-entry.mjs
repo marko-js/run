@@ -16,13 +16,17 @@ const compress = compression({
   threshold: 500,
 });
 
-const servePublic = createStaticServe(`${__dirname}/public`, {
-  index: false,
-  redirect: false,
-  maxAge: "10 minutes",
-});
+const publicDir = `${__dirname}/${import.meta.env.MARKO_RUN_PUBLIC_DIR}`;
+// A shared output directory also holds the server bundle.
+const servePublic =
+  import.meta.env.MARKO_RUN_PUBLIC_DIR &&
+  createStaticServe(publicDir, {
+    index: false,
+    redirect: false,
+    maxAge: "10 minutes",
+  });
 
-const serveAssets = createStaticServe(`${__dirname}/public/assets`, {
+const serveAssets = createStaticServe(`${publicDir}/assets`, {
   index: false,
   redirect: false,
   immutable: true,
@@ -38,8 +42,10 @@ createServer((req, res) =>
         res.statusCode = 404;
         res.end();
       });
-    } else {
+    } else if (servePublic) {
       servePublic(req, res, () => middleware(req, res));
+    } else {
+      middleware(req, res);
     }
   }),
 ).listen(PORT);

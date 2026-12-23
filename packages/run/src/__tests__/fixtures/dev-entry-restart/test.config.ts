@@ -1,4 +1,5 @@
 import cluster from "cluster";
+import { once } from "events";
 import fs from "fs";
 import { join } from "path";
 
@@ -21,7 +22,10 @@ const originals = Object.fromEntries(
 // An aborted run can leave edits behind; the fixture must always start clean.
 originals.label = 'export const serverLabel = "first";\n';
 originals.layout = originals.layout.replace(/layout \w+/, "layout one");
-originals.viteConfig = originals.viteConfig.replace(/\n\/\/ edited\n$/, "\n");
+originals.viteConfig = originals.viteConfig.replace(
+  /\n(?:\/\/ edited|throw new Error\('broken'\);)\n$/,
+  "",
+);
 restoreFiles();
 
 async function until(fn: () => Promise<boolean> | boolean, label: string) {
@@ -91,6 +95,20 @@ async function editViteConfig({ page }: StepContext) {
   await until(() => serverLabelIs(page, "second"), "the fresh worker to serve");
 }
 
+async function repairViteConfig({ page }: StepContext) {
+  const ids = workerIds();
+  const failed = once(cluster, "exit");
+  fs.writeFileSync(files.viteConfig, originals.viteConfig + "\nthrow new Error('broken');\n");
+  await failed;
+  await until(() => workerIds() === ids, "only the working worker to remain");
+  fs.writeFileSync(files.viteConfig, originals.viteConfig + "\n// edited\n");
+  await until(
+    () => workerIds() !== ids && Object.keys(cluster.workers || {}).length === 1,
+    "a fresh worker after the vite config is repaired",
+  );
+  await until(() => serverLabelIs(page, "second"), "the fresh worker to serve");
+}
+
 async function restoreAndSettle({ page }: StepContext) {
   restoreFiles();
   await until(() => serverLabelIs(page, "first"), "the restored entry");
@@ -112,6 +130,7 @@ export const steps: Step[] = [
   (ctx) => changeServerLabel(ctx, "second"),
   (ctx) => editLayoutWithoutRestart(ctx),
   (ctx) => editViteConfig(ctx),
+  (ctx) => repairViteConfig(ctx),
   (ctx) => changeServerLabel(ctx, "third"),
   (ctx) => restoreAndSettle(ctx),
 ];

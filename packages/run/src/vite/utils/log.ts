@@ -24,6 +24,7 @@ export function logRoutesTable(
   externalRoutes: ExternalRoutes[],
   bundle: Rolldown.OutputBundle,
 ) {
+  const getRouteSize = createRouteSizer(bundle);
   const hasMiddleware = routes.list.some((route) => route.middleware.length);
   const hasMeta = routes.list.some((route) => route.meta);
 
@@ -64,11 +65,7 @@ export function logRoutesTable(
       if (route.page && (verb === "get" || verb === "head")) {
         entryType.push(kleur.yellow("page"));
         if (verb === "get") {
-          const routeSize = computeRouteSize(
-            route.templateFilePath,
-            bundle,
-          ) || [0, 0];
-          size = prettySize(routeSize);
+          size = prettySize(getRouteSize(route.templateFilePath) || [0, 0]);
         }
       }
 
@@ -99,10 +96,7 @@ export function logRoutesTable(
     hasMiddleware && row.push("");
     hasMeta && row.push("");
 
-    const routeSize = computeRouteSize(route.templateFilePath, bundle) || [
-      0, 0,
-    ];
-    row.push(prettySize(routeSize));
+    row.push(prettySize(getRouteSize(route.templateFilePath) || [0, 0]));
 
     table.push(row);
   }
@@ -118,7 +112,7 @@ export function logRoutesTable(
         const row: any[] = [verbCell];
 
         if (verbs.length === 1 || firstRow) {
-          const routeSize = computeRouteSize(route.entryFile, bundle);
+          const routeSize = getRouteSize(route.entryFile);
           if (routeSize) {
             size = prettySize(routeSize);
           }
@@ -153,50 +147,40 @@ export function logRoutesTable(
   console.log(table.toString());
 }
 
-function computeRouteSize(
-  filePath: string | undefined,
-  bundle: Rolldown.OutputBundle,
-): [number, number] | undefined {
-  if (filePath) {
-    for (const chunk of Object.values(bundle)) {
-      if (
-        chunk.type === "chunk" &&
-        chunk.isEntry &&
-        chunk.facadeModuleId === `${filePath}.html`
-      ) {
-        return computeChunkSize(chunk, bundle);
+/** Sizes a route's entry with all it imports, measuring shared chunks once. */
+function createRouteSizer(bundle: Rolldown.OutputBundle) {
+  const entries = new Map<string | null, string>();
+  const sizes = new Map<string, [number, number]>();
+  for (const [fileName, chunk] of Object.entries(bundle)) {
+    if (chunk.type === "chunk" && chunk.isEntry) {
+      entries.set(chunk.facadeModuleId, fileName);
+    }
+  }
+
+  return (filePath: string | undefined): [number, number] | undefined => {
+    const entry = entries.get(`${filePath}.html`);
+    if (!entry) return;
+
+    let bytes = 0;
+    let compBytes = 0;
+    const files = new Set([entry]);
+    for (const fileName of files) {
+      const chunk = bundle[fileName];
+      if (chunk?.type !== "chunk") continue;
+      for (const id of chunk.imports) files.add(id);
+      let size = sizes.get(fileName);
+      if (!size) {
+        size = [
+          Buffer.byteLength(chunk.code),
+          zlib.gzipSync(chunk.code, { level: 9 }).length,
+        ];
+        sizes.set(fileName, size);
       }
+      bytes += size[0];
+      compBytes += size[1];
     }
-  }
-}
-
-function gzipSize(source: string | Uint8Array): number {
-  return zlib.gzipSync(source, { level: 9 }).length;
-}
-
-function byteSize(source: string | Uint8Array): number {
-  return new Blob([source as BlobPart]).size;
-}
-
-function computeChunkSize(
-  chunk: Rolldown.OutputChunk | Rolldown.OutputAsset,
-  bundle: Rolldown.OutputBundle,
-  seen: Set<string> = new Set(),
-): [number, number] {
-  if (chunk.type === "asset") {
-    return [byteSize(chunk.source), gzipSize(chunk.source)];
-  }
-
-  const size: [number, number] = [byteSize(chunk.code), gzipSize(chunk.code)];
-  for (const id of chunk.imports) {
-    if (!seen.has(id) && Object.hasOwn(bundle, id)) {
-      const [bytes, compBytes] = computeChunkSize(bundle[id], bundle, seen);
-      size[0] += bytes;
-      size[1] += compBytes;
-      seen.add(id);
-    }
-  }
-  return size;
+    return [bytes, compBytes];
+  };
 }
 
 // Taken from Next.js

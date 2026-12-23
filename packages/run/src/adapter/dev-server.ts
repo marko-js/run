@@ -5,6 +5,7 @@ import {
   type Connect,
   createServer,
   type InlineConfig,
+  isRunnableDevEnvironment,
   type Rolldown,
   type ViteDevServer,
 } from "vite";
@@ -127,6 +128,10 @@ export async function createDevServer(
   const middlewares = new WeakMap<object, NodeMiddleware>();
 
   return createViteDevServer(config, (devServer) => {
+    const { ssr } = devServer.environments;
+    if (!isRunnableDevEnvironment(ssr)) {
+      throw new Error("The Node dev server needs a runnable SSR environment.");
+    }
     devServer.middlewares
       .use(async (req, res, next) => {
         let middleware: NodeMiddleware | undefined;
@@ -134,8 +139,8 @@ export async function createDevServer(
           // Installs this app's runtime, updated after route edits, which the entry's
           // own `@marko/run/router` import uses even when Vite doesn't transform it.
           const [router, entryModule] = await Promise.all([
-            devServer.ssrLoadModule("@marko/run/router"),
-            entry && devServer.ssrLoadModule(entry),
+            ssr.runner.import("@marko/run/router"),
+            entry && ssr.runner.import(entry),
           ]);
           const module = entryModule || router;
           middleware = middlewares.get(module);

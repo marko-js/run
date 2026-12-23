@@ -448,14 +448,13 @@ function parsePathPattern(path: string): ParsedPath {
 function buildPathTemplate(
   code: string,
   parsed: ParsedPath,
-  paramsMap?: Map<string, ESTree.ObjectProperty>,
+  paramsMap?: Map<string, ESTree.Expression>,
 ): string {
   let template = "";
   for (let i = 0; i < parsed.params.length; i++) {
     template += escapeTemplateChunk(parsed.segments[i]);
     if (paramsMap) {
-      const paramProp = paramsMap.get(parsed.params[i])!;
-      const valueNode = paramProp.shorthand ? paramProp.key : paramProp.value;
+      const valueNode = paramsMap.get(parsed.params[i])!;
       template += "${" + code.slice(valueNode.start, valueNode.end) + "}";
     } else {
       template += '${"' + parsed.params[i] + '"}';
@@ -476,7 +475,9 @@ function escapeTemplateChunk(value: string): string {
   return value.replace(/[`\\]/g, "\\$&").replace(/\$\{/g, "\\${");
 }
 
-function getStaticKey(prop: ESTree.ObjectProperty): string | null {
+function getStaticKey(
+  prop: ESTree.ObjectProperty | ESTree.ObjectMethodProperty,
+): string | null {
   if (prop.computed) return null;
   if (prop.key.type === "Identifier") return prop.key.name;
   if (prop.key.type === "Literal" && typeof prop.key.value === "string")
@@ -539,7 +540,7 @@ function tryStaticEval(node: ESTree.Node): { value: unknown } | null {
 
 /**
  * Try to extract static keys from a named property of an ObjectExpression.
- * Returns a map of key → AST property node if all keys are static identifiers/string literals.
+ * Returns a map of key → value expression if all keys are static identifiers/string literals.
  * Returns null if the object doesn't have the named property or it's not analyzable.
  */
 function tryExtractObjectProperty(
@@ -557,12 +558,17 @@ function tryExtractObjectProperty(
     // Found it — value must be an object literal with static keys
     if (prop.value.type !== "ObjectExpression") return null;
 
-    const map = new Map<string, ESTree.ObjectProperty>();
+    const map = new Map<string, ESTree.Expression>();
     for (const paramProp of prop.value.properties) {
-      if (paramProp.type === "SpreadElement") return null;
+      if (
+        paramProp.type === "SpreadElement" ||
+        paramProp.kind !== "init" ||
+        paramProp.method
+      )
+        return null;
       const paramKey = getStaticKey(paramProp);
       if (!paramKey) return null;
-      map.set(paramKey, paramProp);
+      map.set(paramKey, paramProp.value);
     }
 
     let only = i === props.length - 1;

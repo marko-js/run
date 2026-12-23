@@ -2,8 +2,7 @@
 
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
-import { build as viteBuild, type InlineConfig, resolveConfig } from "vite";
+import { createBuilder, type InlineConfig, resolveConfig } from "vite";
 
 import { resolveAdapter } from "../adapter";
 import {
@@ -20,18 +19,22 @@ import {
   type SpawnedServer,
 } from "../vite/utils/server";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
 export const defaultConfigFileBases = ["vite.config"];
 export const defaultConfigFileExts = [".js", ".cjs", ".mjs", ".ts", ".mts"];
 
+/** The folders a build wrote to. */
+interface Built {
+  dir: string;
+  clientDir: string;
+}
+
 export async function preview(
+  { dir, clientDir }: Built,
   entry: string | undefined,
   distEntry: string | undefined,
   cwd: string,
   configFile: string,
   port?: number,
-  outDir?: string,
   envFile?: string,
   args: string[] = [],
 ): Promise<SpawnedServer> {
@@ -40,7 +43,6 @@ export async function preview(
       root: cwd,
       configFile,
       logLevel: "silent",
-      build: { outDir },
       plugins: [defaultConfigPlugin],
     },
     "serve",
@@ -66,7 +68,6 @@ export async function preview(
     entry = await adapter.getEntryFile?.();
   }
 
-  const dir = path.resolve(cwd, resolvedConfig.build.outDir);
   const entryFile = distEntry
     ? path.join(dir, distEntry)
     : findFileWithExt(dir, "index", [".mjs", ".js"]);
@@ -77,6 +78,7 @@ export async function preview(
   const options: StartPreviewOptions = {
     cwd,
     dir,
+    clientDir,
     args,
     port: availablePort,
     envFile,
@@ -164,10 +166,16 @@ export async function build(
   configFile: string,
   outDir?: string,
   envFile?: string,
-) {
+): Promise<Built> {
   const root = cwd;
   const resolvedConfig = await resolveConfig(
-    { root, configFile, logLevel: "silent", plugins: [defaultConfigPlugin] },
+    {
+      root,
+      configFile,
+      logLevel: "silent",
+      build: { outDir },
+      plugins: [defaultConfigPlugin],
+    },
     "build",
     "production",
     "production",
@@ -204,9 +212,17 @@ export async function build(
       root,
       configFile,
       plugins,
-      build: {
-        ssr: false,
-        outDir,
+      build: { outDir },
+      builder: { sharedConfigBuild: true },
+      environments: {
+        ssr: {
+          build: {
+            ssr: entry,
+            target: "esnext",
+            // Node loads the entry as ESM even in zero-config projects.
+            rolldownOptions: { output: { entryFileNames: "index.mjs" } },
+          },
+        },
       },
     },
     {
@@ -216,33 +232,20 @@ export async function build(
     },
   );
 
-  // build SSR
-  await viteBuild({
-    ...buildConfig,
-    build: {
-      target: "esnext",
-      ...buildConfig.build,
-      ssr: entry,
-      rolldownOptions: {
-        output: {
-          // `.js` fails in zero-config projects where node runs in cjs mode.
-          entryFileNames: "index.mjs",
-        },
-      },
-    },
-  });
-
-  // build client
-  await viteBuild({
-    ...buildConfig,
-  });
+  const builder = await createBuilder(buildConfig);
+  await builder.buildApp();
+  const { ssr, client } = builder.environments;
+  return {
+    dir: path.resolve(ssr.config.root, ssr.config.build.outDir),
+    clientDir: path.resolve(client.config.root, client.config.build.outDir),
+  };
 }
 
 export async function getViteConfig(
   dir: string,
   configFile?: string,
   bases: string[] = defaultConfigFileBases,
-  fallback: string = path.join(__dirname, "default.config.mjs"),
+  fallback: string = path.join(import.meta.dirname, "default.config.mjs"),
 ): Promise<string> {
   if (configFile) {
     const configFilePath = path.join(dir, configFile);

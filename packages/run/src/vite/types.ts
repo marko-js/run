@@ -10,8 +10,6 @@ import type { SpawnedServer } from "./utils/server";
 
 export type { HttpVerb, RoutableFileType };
 
-export type StartServer = (port?: number) => Promise<void>;
-
 export interface AdapterConfig {
   root: string;
   isBuild: boolean;
@@ -28,7 +26,10 @@ export interface StartOptions {
 export interface StartDevOptions extends StartOptions {}
 
 export interface StartPreviewOptions extends StartOptions {
+  /** The folder the server was built to. */
   dir: string;
+  /** The folder the browser files were built to. */
+  clientDir: string;
   entry?: string;
 }
 
@@ -40,6 +41,7 @@ export interface Adapter {
     entry: string | undefined;
   }): Promise<Plugin[] | undefined> | Plugin[] | undefined;
   configure?(config: AdapterConfig): void;
+  /** Defaults for the options the app does not set. Its `emitRoutes` runs before the app's. */
   pluginOptions?(options: Options): Promise<Options> | Options | undefined;
   viteConfig?(config: UserConfig): Promise<UserConfig> | UserConfig | undefined;
   getEntryFile?(): Promise<string> | string;
@@ -60,11 +62,6 @@ export interface Adapter {
   }): Promise<void> | void;
   typeInfo?(writer: (data: string) => void): Promise<string> | string;
   runtimeInclude?(): Promise<string | undefined> | string | undefined;
-  routesGenerated?(event: {
-    routes: BuiltRoutes;
-    virtualFiles: Map<string, string>;
-    meta: RouteGenerationData;
-  }): Promise<void> | void;
   isEntryTemplate?(event: { template: string; importer: string }): boolean;
 }
 
@@ -129,17 +126,6 @@ export interface PackageData {
   version?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
-}
-
-export interface RouteGenerationData {
-  buildTime: number;
-  renderTime: number;
-}
-
-export interface ExplorerData {
-  meta: RouteGenerationData;
-  routes: Record<string, Route>;
-  files: Record<string, string>;
 }
 
 export interface ExternalRoutes {

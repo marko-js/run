@@ -624,6 +624,14 @@ export default defineConfig({
 });
 ```
 
+`marko-run build` builds the server into `dist` and the browser code into `dist/public`, together and with no extra config, even with your own server entry. To change a build option for only one of them, set it under `environments.ssr.build` or `environments.client.build`. One config covers both, so `isSsrBuild` is always `false` in a config function and the top-level `build.ssr` isn't set. A plugin can check `this.environment.name === "ssr"` instead.
+
+To use other folders, set `environments.ssr.build.outDir` or `environments.client.build.outDir`. The server folder can't be inside the client folder. The Netlify, static and Vercel adapters publish the whole client folder, so they also refuse one folder for both. If you had that, give the client a folder of its own inside the server's, like `dist/public` in `dist`. On Netlify, update `netlify.toml` to match, as Run doesn't read it: `publish` is the client folder, and `functions` or `edge_functions` the server folder.
+
+Dev and builds generate page entries in `.marko-run/entries/`. Add that folder to your `.gitignore`.
+
+Storybook can reuse this Vite config. Run passes your Marko options to `@marko/vite` and skips routing and deployment adapters for the preview.
+
 ### Adapters
 
 Adapters provide the means to change the development, build, and preview process to fit different deployment platforms and runtimes while allowing authors to write idiomatic code.
