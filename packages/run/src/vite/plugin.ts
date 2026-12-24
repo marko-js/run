@@ -348,6 +348,11 @@ export default function markoRun(options: Options = {}): Plugin[] {
         for (const route of Object.values(routes.special) as Route[]) {
           await writeEntryTemplate(context, route);
         }
+        // A removed page's template may be cached as empty, so it counts as
+        // changed if the page returns.
+        for (const filePath of writtenEntryTemplates.keys()) {
+          if (!fs.existsSync(filePath)) writtenEntryTemplates.set(filePath, "");
+        }
         if (routes.middleware.length) {
           for (const middleware of routes.middleware) {
             if (
