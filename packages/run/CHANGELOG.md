@@ -1,5 +1,11 @@
 # @marko/run
 
+## 0.12.1
+
+### Patch Changes
+
+- 4b13963: Keep the page entries generated in `.marko-run/entries/` out of git, so an app no longer needs to list that folder in its `.gitignore`.
+
 ## 0.12.0
 
 ### Minor Changes
