@@ -256,8 +256,9 @@ const bracketFlagReg = /\[[^\]]*\]/g;
 
 // Marko pulls colocated companions in through their template, so
 // `+page.style.css` beside `+page.marko` is expected rather than a broken route.
+// So is a CSS module that the template imports.
 const markoCompanionReg = new RegExp(
-  `[+](?:${markoFileTypes})\\.(?:style|component|component-browser|marko\\.d)\\.[^.]+$`,
+  `[+](?:${markoFileTypes})\\.(?:(?:style\\.)?module|style|component|component-browser|marko\\.d)\\.[^.]+$`,
   "i",
 );
 
