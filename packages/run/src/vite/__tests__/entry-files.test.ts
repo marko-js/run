@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -54,6 +55,25 @@ describe("generated entry files", () => {
       http.close();
       await server?.close();
     }
+  });
+
+  it("keeps the entries a dev server leaves behind out of git", async () => {
+    const server = await createDevServer(appConfig());
+    try {
+      const { pluginContainer } = server.environments.ssr;
+      const router = await pluginContainer.resolveId("@marko/run/router");
+      await pluginContainer.load(router!.id);
+    } finally {
+      await server.close();
+    }
+    const entries = path.join(root, ".marko-run/entries");
+    assert.equal(fs.readdirSync(entries).length, 1);
+    assert.equal(
+      execFileSync("git", ["status", "--porcelain", "-uall", entries], {
+        encoding: "utf8",
+      }),
+      "",
+    );
   });
 
   it("loads the whole router while another file has the routes generated", async () => {
