@@ -1,5 +1,12 @@
 # @marko/run
 
+## 0.12.2
+
+### Patch Changes
+
+- 095f454: Stop warning that a CSS module next to a route, such as `+page.style.module.scss`, is not routable.
+- 87d1baa: Fix a page rendering blank in dev when it was deleted and restored after the dev server restarted.
+
 ## 0.12.1
 
 ### Patch Changes
