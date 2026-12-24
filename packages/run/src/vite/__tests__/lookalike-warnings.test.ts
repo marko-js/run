@@ -58,6 +58,8 @@ describe("non-routable lookalike warnings", () => {
     const warnings = await collectWarnings(`
       +page.marko
       +page.style.css
+      +page.style.module.scss
+      +page.module.css
       +page.marko.d.ts
       +layout.marko
       +layout.style.less
