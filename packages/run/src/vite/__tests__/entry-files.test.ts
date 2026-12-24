@@ -76,6 +76,38 @@ describe("generated entry files", () => {
     );
   });
 
+  it("renders a page restored after the dev server restarted", async () => {
+    let server: ViteDevServer | undefined;
+    const http = createServer((req, res) => server!.middlewares(req, res));
+    try {
+      server = await createDevServer(appConfig());
+      await new Promise<void>((resolve) =>
+        http.listen(0, "127.0.0.1", resolve),
+      );
+      const { port } = http.address() as AddressInfo;
+      const waitFor = async (expected: RegExp) => {
+        const deadline = Date.now() + 10_000;
+        let response: string;
+        do {
+          const res = await fetch(`http://127.0.0.1:${port}/`);
+          response = `${res.status} ${await res.text()}`;
+        } while (!expected.test(response) && Date.now() < deadline);
+        assert.match(response, expected);
+      };
+      await waitFor(/<main>.*<h1>Page/s);
+      await server.restart();
+      await waitFor(/<main>.*<h1>Page/s);
+
+      fs.rmSync(path.join(root, "src/routes/+page.marko"));
+      await waitFor(/^404/);
+      write("src/routes/+page.marko", "<h1>Restored</h1>");
+      await waitFor(/<main>.*<h1>Restored/s);
+    } finally {
+      http.close();
+      await server?.close();
+    }
+  });
+
   it("loads the whole router while another file has the routes generated", async () => {
     // Enough folders that finding the routes takes a while.
     for (let i = 0; i < 200; i++) {
