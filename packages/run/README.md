@@ -628,8 +628,6 @@ export default defineConfig({
 
 To use other folders, set `environments.ssr.build.outDir` or `environments.client.build.outDir`. The server folder can't be inside the client folder. The Netlify, static and Vercel adapters publish the whole client folder, so they also refuse one folder for both. If you had that, give the client a folder of its own inside the server's, like `dist/public` in `dist`. On Netlify, update `netlify.toml` to match, as Run doesn't read it: `publish` is the client folder, and `functions` or `edge_functions` the server folder.
 
-Dev and builds generate page entries in `.marko-run/entries/`. Add that folder to your `.gitignore`.
-
 Storybook can reuse this Vite config. Run passes your Marko options to `@marko/vite` and skips routing and deployment adapters for the preview.
 
 ### Adapters

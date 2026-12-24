@@ -286,7 +286,10 @@ export default function markoRun(options: Options = {}): Plugin[] {
       await getMarkoApiForRoute(context, route),
     );
     const previous = writtenEntryTemplates.get(filePath);
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (fs.mkdirSync(entryFilesDir, { recursive: true })) {
+      // Keeps the folder out of git, as a dev server leaves it behind.
+      fs.writeFileSync(path.join(entryFilesDir, ".gitignore"), "*\n");
+    }
     fs.writeFileSync(filePath, source);
     writtenEntryTemplates.set(filePath, source);
     if (devServer && previous !== undefined && previous !== source) {
