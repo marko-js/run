@@ -1,5 +1,11 @@
 # @marko/run
 
+## 0.12.3
+
+### Patch Changes
+
+- 6e54086: Stop warning that a test in the routes folder, such as `$slug.test.ts`, is not routable.
+
 ## 0.12.2
 
 ### Patch Changes
