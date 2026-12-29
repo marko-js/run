@@ -71,6 +71,16 @@ describe("non-routable lookalike warnings", () => {
     assert.deepEqual(warnings, []);
   });
 
+  it("does not flag tests", async () => {
+    const warnings = await collectWarnings(`
+      +page.marko
+      +page.test.ts
+      /__tests__
+        $slug.spec.ts
+    `);
+    assert.deepEqual(warnings, []);
+  });
+
   it("does not flag valid routes", async () => {
     const warnings = await collectWarnings(`
       +page.marko

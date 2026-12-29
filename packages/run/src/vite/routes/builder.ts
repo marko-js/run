@@ -267,12 +267,20 @@ function warnLookalike(message: string): void {
   console.warn(`[marko-run] ${message}${agentRouteFixGuide()}`);
 }
 
+const testFileReg = /\.(?:test|spec)\.[^.]+$/i;
+
 // Flags a file that looks like a botched route yet silently is not routable.
 // Brackets alone never qualify: they are arc's syntax, not Marko Run's.
 function warnNonRoutableLookalike(name: string, filePath: string): void {
   // `+page[mobile].marko` is arc's variant of a real `+page.marko`, not a break.
   const base = name.replace(bracketFlagReg, "");
-  if (RoutableFileRegex.test(base) || markoCompanionReg.test(base)) return;
+  if (
+    RoutableFileRegex.test(base) ||
+    markoCompanionReg.test(base) ||
+    testFileReg.test(base)
+  ) {
+    return;
+  }
 
   const relativeFilePath = path.relative(process.cwd(), filePath);
   if (base.includes("+")) {
