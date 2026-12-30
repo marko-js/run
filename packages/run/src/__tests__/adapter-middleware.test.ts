@@ -608,6 +608,66 @@ describe("Adapter Middleware", () => {
       }
     });
 
+    it("should answer 500 when a response fails before it starts and there is no next", async () => {
+      const server = await serve(async (_request, platform) => {
+        // Set before the response's head, as an earlier listener does.
+        platform.response.setHeader("cache-control", "public, max-age=3600");
+        platform.response.setHeader("content-length", "33");
+        platform.response.setHeader("trailer", "x-checksum");
+        platform.response.setHeader("transfer-encoding", "chunked");
+        platform.response.setHeader("x-frame-options", "DENY");
+        platform.response.statusMessage = "Saved";
+        return new Response(
+          new ReadableStream({
+            pull(ctrl) {
+              ctrl.error(new Error("render failed"));
+            },
+          }),
+          { headers: { "set-cookie": "session=1" } },
+        );
+      });
+
+      try {
+        const response = await fetch(`http://127.0.0.1:${server.port}/`, {
+          method: "POST",
+          body: "note=hello",
+        });
+        assert.equal(response.status, 500);
+        assert.equal(response.statusText, "Internal Server Error");
+        assert.equal(await response.text(), "");
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.equal(response.headers.get("x-frame-options"), "DENY");
+        assert.equal(response.headers.get("set-cookie"), null);
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("should cut a response short when it fails once started and there is no next", async () => {
+      const started = deferred();
+      const server = await serve(
+        async () =>
+          new Response(
+            new ReadableStream({
+              async start(ctrl) {
+                ctrl.enqueue(encoder.encode("<p>start"));
+                await started.promise;
+                ctrl.error(new Error("render failed"));
+              },
+            }),
+          ),
+      );
+
+      try {
+        const response = await fetch(`http://127.0.0.1:${server.port}/`);
+        started.resolve();
+        assert.equal(response.status, 200);
+        await assert.rejects(response.text());
+      } finally {
+        await server.close();
+      }
+    });
+
     it("should pass a non-Error throw to next as an Error", async () => {
       // A null-prototype object has no primitive conversion, so building the
       // message out of the thrown value would throw inside the error path.
