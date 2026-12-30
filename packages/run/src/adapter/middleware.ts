@@ -273,7 +273,20 @@ export function createMiddleware(
       if (next) {
         next(error);
       } else {
-        res.socket?.destroySoon();
+        if (res.headersSent) {
+          res.socket?.destroySoon();
+        } else {
+          // Browsers may send a request again, even a form's, when its
+          // connection closes with no answer.
+          res.removeHeader("trailer");
+          res.removeHeader("transfer-encoding");
+          res
+            .writeHead(500, "Internal Server Error", {
+              "cache-control": "no-store",
+              "content-length": "0",
+            })
+            .end();
+        }
         console.error(error);
       }
     }
