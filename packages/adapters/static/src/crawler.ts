@@ -362,21 +362,20 @@ function resolveUrl(href: string, base: URL) {
 
 /**
  * Files keep their path; `/` is the same with and without a trailing slash.
- * Repeated slashes collapse, as static hosts serve `//x/` as `/x/`.
+ * Repeated slashes collapse, as static hosts serve `//x/` as `/x/`, and a query
+ * is dropped, as they serve a path's one file whatever the query.
  */
 function resolvePath(href: string, base: URL, trailingSlash?: TrailingSlash) {
   const url = resolveUrl(href, base);
   if (!url) return;
   const pathname = url.pathname.replace(/\/\/+/g, "/");
-  return (
-    (!trailingSlash || pathname === "/" || /\.\w+$/.test(pathname)
-      ? pathname
-      : trailingSlash === "remove"
-        ? withoutTrailingSlash(pathname)
-        : pathname.endsWith("/")
-          ? pathname
-          : pathname + "/") + url.search
-  );
+  return !trailingSlash || pathname === "/" || /\.\w+$/.test(pathname)
+    ? pathname
+    : trailingSlash === "remove"
+      ? withoutTrailingSlash(pathname)
+      : pathname.endsWith("/")
+        ? pathname
+        : pathname + "/";
 }
 
 /**
