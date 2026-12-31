@@ -37,6 +37,7 @@ export {
   type GetEntryHandler,
   type MarkoRunDev,
 } from "./dev-server";
+export { runDevEntry } from "./entry-modules";
 export type { Adapter, SpawnedServer };
 export { closeServer, closeSpawnedProcess } from "../vite/utils/server";
 export type { NodeMiddlewareOptions, NodePlatformInfo } from "./middleware";

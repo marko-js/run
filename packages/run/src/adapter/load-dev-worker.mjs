@@ -1,4 +1,4 @@
-import { getDevGlobal, resolveAdapter } from "@marko/run/adapter";
+import { getDevGlobal, resolveAdapter, runDevEntry } from "@marko/run/adapter";
 import plugin, { defaultConfigPlugin, getAvailablePort } from "@marko/run/vite";
 import path from "path";
 import {
@@ -82,7 +82,7 @@ async function start(entry, config) {
   if (!isRunnableDevEnvironment(ssr)) {
     throw new Error("The Node dev worker needs a runnable SSR environment.");
   }
-  ssr.runner.import(entry).catch((err) => {
+  runDevEntry(ssr, entry).catch((err) => {
     console.error(err);
 
     const devGlobal = getDevGlobal();
@@ -96,13 +96,16 @@ async function start(entry, config) {
   });
 }
 
-async function shutdown() {
+function shutdown() {
   const devGlobal = getDevGlobal();
   for (const devServer of devGlobal.devServers) {
     devServer.environments.client.hot.send({ type: "full-reload" });
   }
-  devGlobal.clear();
-  await loader?.close();
+  // Disconnected once the last request is answered, which can still load modules.
+  process.once("disconnect", () => {
+    devGlobal.clear();
+    loader?.close();
+  });
 }
 
 /**
@@ -119,7 +122,7 @@ function restartOnEntryChange(entryFile) {
         const file = normalizePath(changedFile);
         if (
           isConfigFile(server.config, file) ||
-          importsFile(server.environments.ssr.moduleGraph, entryId, file)
+          importsFile(server.environments.ssr, entryId, file)
         ) {
           // One request for files saved together. Later edits ask again, since
           // this worker keeps serving when its replacement fails to start.
@@ -139,7 +142,7 @@ function isConfigFile(config, file) {
   );
 }
 
-function importsFile(moduleGraph, entryId, file) {
+function importsFile({ moduleGraph, runner }, entryId, file) {
   const queue = [...(moduleGraph.getModulesByFile(file) || [])];
   const seen = new Set(queue);
   for (const mod of queue) {
@@ -147,7 +150,11 @@ function importsFile(moduleGraph, entryId, file) {
       return true;
     }
     for (const importer of mod.importers) {
-      if (!seen.has(importer)) {
+      // The graph also has what the entry could import but never has.
+      if (
+        !seen.has(importer) &&
+        runner.evaluatedModules.getModuleById(importer.id)
+      ) {
         seen.add(importer);
         queue.push(importer);
       }

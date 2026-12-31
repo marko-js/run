@@ -12,6 +12,7 @@ import {
 
 import type { Platform } from "../runtime";
 import { getAvailablePort } from "../vite/utils/server";
+import { type EntryModules, shareEntryModules } from "./entry-modules";
 import logger from "./logger";
 import {
   createMiddleware,
@@ -28,6 +29,8 @@ interface DevErrorCallback {
 
 export interface MarkoRunDev {
   readonly devServers: ReadonlySet<ViteDevServer>;
+  /** Set in the dev worker for a custom entry. */
+  entryModules?: EntryModules;
   addDevServer(devServer: ViteDevServer): void;
   deleteDevServer(devServer: ViteDevServer): void;
   clear(): void;
@@ -92,7 +95,10 @@ export async function createViteDevServer(
     };
   }
 
-  return createServer(finalConfig);
+  const devServer = await createServer(finalConfig);
+  // Not once it restarts in place, for an env file that shared modules can read.
+  shareEntryModules(devServer);
+  return devServer;
 }
 
 export interface DevServerOptions extends Pick<
@@ -115,6 +121,10 @@ export type GetEntryHandler = (entry: Record<string, any>) => EntryHandler;
 
 type MaybePromise<T> = T | Promise<T>;
 
+/**
+ * Creates a dev server that serves the app's routes. In `marko-run dev`, a module
+ * that the custom entry also imports is the entry's copy, which `config` doesn't change.
+ */
 export async function createDevServer(
   config?: InlineConfig,
   options: DevServerOptions = {},
@@ -165,6 +175,8 @@ export async function createDevServer(
 
 let devGlobal: MarkoRunDev | undefined;
 export function getDevGlobal(): MarkoRunDev {
+  // The dev worker and the entry it runs can each load their own copy of this file.
+  devGlobal ||= globalThis.__marko_run_dev__;
   if (!devGlobal) {
     const devServers = new Set<ViteDevServer>();
     let callbacks: DevErrorCallback[] = [];
