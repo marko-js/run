@@ -22,7 +22,7 @@ const defaultEntry = path.join(import.meta.dirname, "default-entry");
 
 export interface Options {
   /**
-   * Marko Run will automatically discover routes based on your file system and look for any relative anchor links to crawl for more static pages. This option provides additional entry points for site crawling other than those which are statically known.
+   * Marko Run will automatically discover routes based on your file system and look for any relative anchor links to crawl for more static pages. This option provides additional entry points for site crawling other than those which are statically known. Links are crawled without their query, so a page linked only from `/posts?page=2` needs an entry here.
    *
    * Can be either:
    * - An array of URL strings to generate

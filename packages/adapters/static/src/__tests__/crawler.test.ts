@@ -95,6 +95,38 @@ describe("Static crawler", () => {
     }
   });
 
+  it("should crawl a path once, without the queries it is linked with", async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "crawler-"));
+    const requested: string[] = [];
+    const crawler = createCrawler(
+      async (request) => {
+        requested.push(request.url);
+        return new Response(
+          '<a href="/posts?page=2">a</a><a href="/posts">b</a><a href="/users/1?tab=posts">c</a>',
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+      { out },
+    );
+
+    try {
+      await crawler.crawl(["/"]);
+      assert.deepEqual(requested, [
+        "http://localhost/",
+        "http://localhost/posts",
+        "http://localhost/users/1",
+      ]);
+      assert.deepEqual(fs.readdirSync(out, { recursive: true }).sort(), [
+        "index.html",
+        "posts.html",
+        "users",
+        path.join("users", "1.html"),
+      ]);
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+  });
+
   it("should crawl a path with an empty segment as the path without it", async () => {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), "crawler-"));
     const requested: string[] = [];
