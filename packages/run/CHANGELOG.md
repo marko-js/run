@@ -1,5 +1,12 @@
 # @marko/run
 
+## 0.12.5
+
+### Patch Changes
+
+- 9e838fe: Fix dev requests hanging after the root layout is deleted and restored, or saved together with a handler.
+- 72210c7: Add the experimental `patches` option: links and forms to the app's routes update the live page from the page's patch, at its path with a final `!`, instead of loading a new document. The option is opt-in and needs a Marko release with patch support. The static adapter writes each page's patch beside its HTML, at its path with `.js`.
+
 ## 0.12.4
 
 ### Patch Changes
