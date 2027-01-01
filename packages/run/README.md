@@ -55,33 +55,33 @@ Finally open `http://localhost:3000` 🚀
 **`dev`** - Start a development server in watch mode
 
 ```sh
-> npm exec marko-run
+> marko-run
 ```
 
 or (with explicit sub command)
 
 ```sh
-> npm exec marko-run dev
+> marko-run dev
 ```
 
 **`build`** - Create a production build
 
 ```sh
-> npm exec marko-run build
+> marko-run build
 ```
 
 **`preview`** - Create a production build and start the preview server
 
 ```sh
-> npm exec marko-run preview
+> marko-run preview
 ```
 
 **Your own server entry** - Pass the file that starts your server, or exports a request handler, to each command
 
 ```sh
-> npm exec marko-run dev src/index.ts
-> npm exec marko-run build src/index.ts
-> npm exec marko-run preview src/index.ts
+> marko-run dev src/index.ts
+> marko-run build src/index.ts
+> marko-run preview src/index.ts
 ```
 
 For an entry that starts a server, `dev` and `preview` set the `PORT` env variable to the port it should listen on. See the [Node adapter](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) for how to serve your routes from a Node server, or [Embedding](#embedding) for a request handler.
