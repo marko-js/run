@@ -41,12 +41,12 @@ export default defineConfig({
 Use this package's middleware to serve your routes from a server of your own. Pass the file that starts it to the CLI:
 
 ```sh
-marko-run dev src/index.ts
-marko-run build src/index.ts
-marko-run preview src/index.ts
+npm exec marko-run dev src/index.ts
+npm exec marko-run build src/index.ts
+npm exec marko-run preview src/index.ts
 ```
 
-The CLI sets the `PORT` env variable to the port your server should listen on. In dev the middleware also serves your app's browser files, and route edits apply without restarting your server.
+`dev` and `preview` set the `PORT` env variable to the port your server should listen on. In dev the middleware also serves your app's browser files, and route edits apply without restarting your server.
 
 The build puts your server in `dist` and your app's browser files in `dist/public`, which your server has to serve in production, as in the examples below.
 

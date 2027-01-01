@@ -729,9 +729,9 @@ Creates a redirect response to the current request referer when it has the same 
 
 ### Embedding
 
-When you need more control than an adapter gives you, use the functions below in your own [server entry](#cli).
+When you need more control than an adapter gives you, use the functions below in your own [server entry](#cli). In a Node server such as Express, check first whether the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) is enough: it serves your routes and converts the requests and responses for you.
 
-In dev, the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) is what loads the router. A Node server that calls these functions must register one first, such as `matchMiddleware()`, or they throw. That middleware can also serve your routes by itself.
+In dev, a Node server must register `matchMiddleware()` from that adapter ahead of any code that calls these functions. It loads the router, and without it they throw. Builds need nothing extra, and neither do platforms that call an exported request handler, such as Netlify Functions.
 
 ### `Run.fetch`
 
@@ -770,7 +770,7 @@ express()
   .listen(process.env.PORT);
 ```
 
-Netlify example:
+Platforms such as Netlify Functions instead call an exported request handler, which can return the response directly:
 
 ```ts
 import * as Run from "@marko/run/router";
