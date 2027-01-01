@@ -337,3 +337,15 @@ Following a hyperlink with a `ping` attribute makes the browser post to each URL
 `packages/run/src/runtime/patch.ts` › `isSelfTarget` | 2026-12-18 | impact:low | effort:low
 
 `isSelfTarget` reads the element's own `target` and the submitter's `formtarget`. A document with `<base target="_blank">`, or a named browsing context there, makes the browser open every link and form without its own `target` in that context, while the router patches them in place. Suggested direction: when the element names no target, fall back to the `target` of the document's first `<base>` that has one, and measure the bytes it adds to the router.
+
+## Listen on the app's `server.host` in dev; the default dev server always takes every interface
+
+`packages/run/src/adapter/index.ts` › `startDev` | 2026-12-31 | impact:med | effort:low
+
+Without an entry of the app's own, `startDev` listens with `devServer.middlewares.listen(port)`, so it binds every interface whatever `server.host` in `vite.config.ts` says, and an app that asks for `127.0.0.1` is still reachable from the network. Pass a string `server.host` on to `listen`. Vite's own default is `localhost` only, so what to do when the option is unset is a separate, breaking question. Re-verify: `server: { host: "127.0.0.1" }`, `marko-run dev`, then `ss -ltn` shows the port on `*`.
+
+## Regenerate the routes once a layout or page that broke them is repaired
+
+`packages/run/src/vite/plugin.ts` › `renderVirtualFiles` | 2026-12-31 | impact:med | effort:low
+
+Save a `+layout.marko` with a syntax error and any `+handler.ts` at the same moment, load a page, then repair the layout: every page keeps answering 500 with the old error, also after more saves of the layout, until a handler is saved. Rendering the routes compiles each layout, so the handler's save renders them while the layout is broken, and the `catch` stores a router that only throws. The watcher calls `invalidateVirtualFiles()` only for a handler or middleware `change`, so the layout's repair never replaces it. Remembering that the last render failed, and treating the next change of any routable file as one that invalidates, would fix it.
