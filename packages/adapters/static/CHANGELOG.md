@@ -1,5 +1,12 @@
 # @marko/run-adapter-static
 
+## 3.0.1
+
+### Patch Changes
+
+- 72210c7: Add the experimental `patches` option: links and forms to the app's routes update the live page from the page's patch, at its path with a final `!`, instead of loading a new document. The option is opt-in and needs a Marko release with patch support. The static adapter writes each page's patch beside its HTML, at its path with `.js`.
+- a597890: Crawl a link's path without its query, so a page linked as `/users/1?tab=posts` is written to the `users/1.html` a static host serves. A page linked only from one with a query, such as `/posts?page=2`, needs listing in `urls`.
+
 ## 3.0.0
 
 ### Major Changes
