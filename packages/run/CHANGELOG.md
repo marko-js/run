@@ -1,5 +1,11 @@
 # @marko/run
 
+## 0.12.6
+
+### Patch Changes
+
+- 0eda159: Explain how to load the router in the error `@marko/run/router` throws before it has loaded.
+
 ## 0.12.5
 
 ### Patch Changes
