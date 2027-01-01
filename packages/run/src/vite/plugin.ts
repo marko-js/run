@@ -789,10 +789,18 @@ export default function markoRun(options: Options = {}): Plugin[] {
       },
       async load(id) {
         const isVirtualFile = /[/\\]__marko-run__[^?/\\]+\.js$/.test(id);
-        if (!renderVirtualFilesResult || isVirtualFile) {
+        if (
+          isVirtualFile ||
+          id.startsWith(entryFilesDirPosix) ||
+          (isBuild && !renderVirtualFilesResult)
+        ) {
           // These are missing or empty until rendering completes, and one can be
           // asked for while it is still in flight.
           await renderVirtualFiles(this);
+        } else {
+          // Finds the entry templates. Rendering loads the layouts, so one that
+          // waited for it here would never finish.
+          await buildVirtualFiles();
         }
         if (virtualFiles.has(id)) {
           return virtualFiles.get(id)!;
