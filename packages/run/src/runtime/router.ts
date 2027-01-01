@@ -27,7 +27,7 @@ function getRuntime() {
   const runtime = globalThis.__marko_run__;
   if (!runtime) {
     throw new Error(
-      "The router isn't loaded yet. In dev, a Node server loads it with a middleware from `@marko/run-adapter-node/middleware`, such as `importRouterMiddleware()`. Elsewhere, the first `fetch` or `invoke` loads it.",
+      "The router isn't loaded yet. In dev, a Node server needs a middleware from `@marko/run-adapter-node/middleware`, such as `routerMiddleware()`, to load it. Elsewhere, the first `fetch` or `invoke` loads it.",
     );
   }
   return runtime;

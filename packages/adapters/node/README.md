@@ -68,6 +68,14 @@ express()
   .listen(process.env.PORT);
 ```
 
+To add to the `platform` your routes receive, pass a `createPlatform` option:
+
+```ts
+routerMiddleware({
+  createPlatform: (platform) => ({ ...platform, startedAt }),
+});
+```
+
 ### Match and Invoke Middleware
 
 The match middleware attaches the matched route and its metadata to the request, and the invoke middleware responds with it. This is useful if you have other middleware that need to run between the two.
@@ -100,32 +108,5 @@ express()
     next();
   })
   .use(invokeMiddleware()) // finally invoke the matched route
-  .listen(process.env.PORT);
-```
-
-### Import Router Middleware
-
-Add this before middleware that calls [`@marko/run/router`](https://github.com/marko-js/run/blob/main/README.md#embedding-in-existing-server) itself, for example to pass your routes more on `platform`. In dev it loads the router and serves your app's browser files. In production it passes every request through.
-
-```ts
-// src/index.ts
-import path from "node:path";
-import express from "express";
-import * as Run from "@marko/run/router";
-import {
-  createMiddleware,
-  importRouterMiddleware,
-} from "@marko/run-adapter-node/middleware";
-
-const startedAt = Date.now();
-
-express()
-  .use(express.static(path.join(import.meta.dirname, "public")))
-  .use(importRouterMiddleware())
-  .use(
-    createMiddleware((request, platform) =>
-      Run.fetch(request, { ...platform, startedAt }),
-    ),
-  )
   .listen(process.env.PORT);
 ```

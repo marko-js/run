@@ -729,9 +729,7 @@ Creates a redirect response to the current request referer when it has the same 
 
 ### Embedding in Existing Server
 
-For a Node server such as Express, the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) does all of this for you.
-
-To call the router yourself in a Node server, add that adapter's `importRouterMiddleware()` first. In dev it loads the router and serves your app's browser files. In production it passes every request through.
+In a Node server such as Express, serve your routes with the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware). Use the functions below in an entry that exports a request handler, as on Cloudflare, Netlify or Vercel.
 
 ### `Run.fetch`
 
@@ -746,37 +744,20 @@ This asynchronous function takes a [WHATWG `Request` object](https://fetch.spec.
 - a `404` status code response (if no route matches the requested path)
 - a `500` status code response (if an error occurs)
 
-Express example:
+Netlify example:
 
 ```ts
-import path from "node:path";
-import express from "express";
 import * as Run from "@marko/run/router";
-import { importRouterMiddleware } from "@marko/run-adapter-node/middleware";
 
-express()
-  .use(express.static(path.join(import.meta.dirname, "public")))
-  .use(importRouterMiddleware())
-  .use(async (req, res, next) => {
-    const request = ...; // code to create a WHATWG Request from `req`
-
-    const response = await Run.fetch(request, {
-      req,
-      res
-    });
-
-    if (response) {
-      // ...code to apply a response to `res`
-    } else {
-      next();
-    }
-  })
-  .listen(process.env.PORT);
+export default async (request, context) => {
+  const response = await Run.fetch(request, context);
+  return response ?? new Response("Not Found", { status: 404 });
+};
 ```
 
 ### Other APIs
 
-In some cases, you might want more control over when route matching and invocation (creating a response) occur. For instance, you may have middleware in your server which needs to know if there is a matched route. The runtime provides these additional methods:
+In some cases, you might want more control over when route matching and invocation (creating a response) occur. For instance, other code in your entry may need to know if there is a matched route. The runtime provides these additional methods:
 
 ### `Run.match`
 
@@ -802,47 +783,20 @@ async function invoke(route: Route, request: Request, platform: any) => Promise<
 
 This asynchronous function takes a route object returned by [Run.match](#Run.match) the request and platform data and returns a response in the same way the [Run.fetch](#Run.fetch) does.
 
-Express example:
+Netlify example:
 
 ```ts
-import path from "node:path";
-import express from "express";
 import * as Run from "@marko/run/router";
-import { importRouterMiddleware } from "@marko/run-adapter-node/middleware";
 
-express()
-  .use(express.static(path.join(import.meta.dirname, "public")))
-  .use(importRouterMiddleware())
-  .use((req, res, next) => {
-    const matchedRoute = Run.match(req.method, req.path);
-    if (matchedRoute) {
-      req.match = matchedRoute;
-    }
-    next();
-  })
+export default async (request, context) => {
+  const { pathname } = new URL(request.url);
+  const match = Run.match(request.method, pathname);
 
-  // ...other middleware
+  // ...other code which can check `match`
 
-  .use(async (req, res, next) => {
-    // Check if a route was previously matched
-    if (!req.match) {
-      next();
-      return;
-    }
-
-    const request = ...; // code to create a WHATWG Request from `req`
-    const response = await Run.invoke(req.match, request, {
-      req,
-      res
-    });
-
-    if (response) {
-      // ...code to apply a response to `res`
-    } else {
-      next();
-    }
-  })
-  .listen(process.env.PORT);
+  const response = match && (await Run.invoke(match, request, context));
+  return response ?? new Response("Not Found", { status: 404 });
+};
 ```
 
 ## TypeScript
