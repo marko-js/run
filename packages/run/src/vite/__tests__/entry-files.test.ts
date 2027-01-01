@@ -108,6 +108,49 @@ describe("generated entry files", () => {
     }
   });
 
+  it("serves a layout that was deleted and restored", async () => {
+    const layout = "src/routes/+layout.marko";
+    const server = await createDevServer(appConfig());
+    const http = createServer(server.middlewares);
+    try {
+      await new Promise<void>((resolve) =>
+        http.listen(0, "127.0.0.1", resolve),
+      );
+      const { port } = http.address() as AddressInfo;
+      const waitFor = async (expected: RegExp) => {
+        const signal = AbortSignal.timeout(10_000);
+        let html: string;
+        do {
+          const res = await fetch(`http://127.0.0.1:${port}/`, { signal });
+          html = await res.text();
+        } while (!expected.test(html));
+      };
+      await waitFor(/<main>.*<h1>Page/s);
+      fs.rmSync(path.join(root, layout));
+      await waitFor(/^(?!.*<main>).*<h1>Page/s);
+      write(layout, "<main>Restored<${input.renderBody}/></main>");
+      await waitFor(/<main>Restored.*<h1>Page/s);
+    } finally {
+      http.closeAllConnections();
+      http.close();
+      await server.close();
+    }
+  });
+
+  it("loads a layout that imports the router before the routes are generated", async () => {
+    write(
+      "src/routes/+layout.marko",
+      'import { match } from "@marko/run/router";\n<main title=typeof match><${input.renderBody}/></main>',
+    );
+    const server = await createDevServer(appConfig());
+    try {
+      const layout = path.join(root, "src/routes/+layout.marko");
+      assert(await server.environments.ssr.transformRequest(layout));
+    } finally {
+      await server.close();
+    }
+  });
+
   it("loads the whole router while another file has the routes generated", async () => {
     // Enough folders that finding the routes takes a while.
     for (let i = 0; i < 200; i++) {
@@ -117,7 +160,7 @@ describe("generated entry files", () => {
     try {
       const { pluginContainer } = server.environments.ssr;
       const router = await pluginContainer.resolveId("@marko/run/router");
-      const other = pluginContainer.load(path.join(root, "server.js"));
+      const other = server.environments.client.pluginContainer.load(router!.id);
       await setImmediate();
       const loaded = await pluginContainer.load(router!.id);
       assert.match(JSON.stringify(loaded), /__marko_run__ = /);
