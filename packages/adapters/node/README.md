@@ -48,7 +48,7 @@ marko-run preview src/index.ts
 
 The CLI sets the `PORT` env variable to the port your server should listen on. In dev the middleware also serves your app's browser files, and route edits apply without restarting your server.
 
-The build puts this server in `dist` and your app's browser files in `dist/public`, so serve that folder too.
+The build puts your server in `dist` and your app's browser files in `dist/public`, which your server has to serve in production, as in the examples below.
 
 The middleware converts Connect-style requests to [WHATWG requests](https://fetch.spec.whatwg.org/#request-class) and writes [WHATWG responses](https://fetch.spec.whatwg.org/#response-class) back to the Connect response.
 
@@ -68,17 +68,9 @@ express()
   .listen(process.env.PORT);
 ```
 
-To add to the `platform` your routes receive, pass a `createPlatform` option:
-
-```ts
-routerMiddleware({
-  createPlatform: (platform) => ({ ...platform, startedAt }),
-});
-```
-
 ### Match and Invoke Middleware
 
-The match middleware attaches the matched route and its metadata to the request, and the invoke middleware responds with it. This is useful if you have other middleware that need to run between the two.
+The match middleware attaches the matched route and its metadata to `req.route`, and the invoke middleware runs that route to create the response. This is useful if you have other middleware that needs to run between the two steps.
 
 ```ts
 // src/index.ts
@@ -109,4 +101,14 @@ express()
   })
   .use(invokeMiddleware()) // finally invoke the matched route
   .listen(process.env.PORT);
+```
+
+### Platform
+
+The router and invoke middleware both accept a `createPlatform` option. It is called with the default `platform`, which holds the Node `request` and `response`, and returns the one your routes receive as `context.platform`:
+
+```ts
+routerMiddleware({
+  createPlatform: (platform) => ({ ...platform, db }),
+});
 ```

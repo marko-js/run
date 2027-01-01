@@ -76,7 +76,7 @@ or (with explicit sub command)
 > npm exec marko-run preview
 ```
 
-**Your own server** - Pass the file that starts it to each command
+**Your own server entry** - Pass the file that starts your server, or exports a request handler, to each command
 
 ```sh
 > npm exec marko-run dev src/index.ts
@@ -84,7 +84,7 @@ or (with explicit sub command)
 > npm exec marko-run preview src/index.ts
 ```
 
-The CLI sets the `PORT` env variable to the port your server should listen on. See the [Node adapter](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) for how to serve your routes from it.
+For an entry that starts a server, `dev` and `preview` set the `PORT` env variable to the port it should listen on. See the [Node adapter](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) for how to serve your routes from a Node server, or [Embedding](#embedding) for a request handler.
 
 ## File-based Routing
 
@@ -727,9 +727,11 @@ back(fallback?: string | URL, status?: number): Response;
 
 Creates a redirect response to the current request referer when it has the same origin, or to an optional fallback otherwise.
 
-### Embedding in Existing Server
+### Embedding
 
-In a Node server such as Express, serve your routes with the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware). Use the functions below in an entry that exports a request handler, as on Cloudflare, Netlify or Vercel.
+In a Node server such as Express, serve your routes with the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware). In dev, that middleware is also what loads the router, so the functions below are only available in a Node server that uses it.
+
+On platforms that call a request handler instead, such as Cloudflare, Netlify or Vercel, use the functions below in a [server entry](#cli) that exports one.
 
 ### `Run.fetch`
 

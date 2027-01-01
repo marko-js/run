@@ -2,4 +2,4 @@
 "@marko/run": patch
 ---
 
-Say how to load the router when `@marko/run/router` is used before it has loaded.
+Explain how to load the router in the error `@marko/run/router` throws before it has loaded.
