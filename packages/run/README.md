@@ -729,9 +729,9 @@ Creates a redirect response to the current request referer when it has the same 
 
 ### Embedding
 
-In a Node server such as Express, serve your routes with the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware). In dev, that middleware is also what loads the router, so the functions below are only available in a Node server that uses it.
+When you need more control than an adapter gives you, use the functions below in your own [server entry](#cli).
 
-On platforms that call a request handler instead, such as Cloudflare, Netlify or Vercel, use the functions below in a [server entry](#cli) that exports one.
+In dev, the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) is what loads the router. A Node server that calls these functions must register one first, such as `matchMiddleware()`, or they throw. That middleware can also serve your routes by itself.
 
 ### `Run.fetch`
 
@@ -746,6 +746,30 @@ This asynchronous function takes a [WHATWG `Request` object](https://fetch.spec.
 - a `404` status code response (if no route matches the requested path)
 - a `500` status code response (if an error occurs)
 
+Express example:
+
+```ts
+import express from "express";
+import * as Run from "@marko/run/router";
+
+express()
+  .use(async (req, res, next) => {
+    const request = ...; // code to create a WHATWG Request from `req`
+
+    const response = await Run.fetch(request, {
+      req,
+      res
+    });
+
+    if (response) {
+      // ...code to apply a response to `res`
+    } else {
+      next();
+    }
+  })
+  .listen(process.env.PORT);
+```
+
 Netlify example:
 
 ```ts
@@ -759,7 +783,7 @@ export default async (request, context) => {
 
 ### Other APIs
 
-In some cases, you might want more control over when route matching and invocation (creating a response) occur. For instance, other code in your entry may need to know if there is a matched route. The runtime provides these additional methods:
+In some cases, you might want more control over when route matching and invocation (creating a response) occur. For instance, you may have middleware in your server which needs to know if there is a matched route. The runtime provides these additional methods:
 
 ### `Run.match`
 
@@ -785,20 +809,43 @@ async function invoke(route: Route, request: Request, platform: any) => Promise<
 
 This asynchronous function takes a route object returned by [Run.match](#Run.match) the request and platform data and returns a response in the same way the [Run.fetch](#Run.fetch) does.
 
-Netlify example:
+Express example:
 
 ```ts
+import express from "express";
 import * as Run from "@marko/run/router";
 
-export default async (request, context) => {
-  const { pathname } = new URL(request.url);
-  const match = Run.match(request.method, pathname);
+express()
+  .use((req, res, next) => {
+    const matchedRoute = Run.match(req.method, req.path);
+    if (matchedRoute) {
+      req.match = matchedRoute;
+    }
+    next();
+  })
 
-  // ...other code which can check `match`
+  // ...other middleware
 
-  const response = match && (await Run.invoke(match, request, context));
-  return response ?? new Response("Not Found", { status: 404 });
-};
+  .use(async (req, res, next) => {
+    // Check if a route was previously matched
+    if (!req.match) {
+      next();
+      return;
+    }
+
+    const request = ...; // code to create a WHATWG Request from `req`
+    const response = await Run.invoke(req.match, request, {
+      req,
+      res
+    });
+
+    if (response) {
+      // ...code to apply a response to `res`
+    } else {
+      next();
+    }
+  })
+  .listen(process.env.PORT);
 ```
 
 ## TypeScript
