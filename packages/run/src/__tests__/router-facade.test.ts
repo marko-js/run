@@ -49,14 +49,14 @@ describe("router facade (CommonJS)", () => {
     assert.equal(result, "loaded");
   });
 
-  it("throws the plugin error when nothing loaded the router", () => {
+  it("says how to load the router when nothing has", () => {
     const result = run(`
       fetch(new Request("http://test/"), {}).then(
         () => console.log(JSON.stringify("resolved")),
         (err) => console.log(JSON.stringify(err.message)),
       );
     `);
-    assert.match(result, /replaced by the @marko\/run plugin/);
+    assert.match(result, /router isn.t loaded yet/);
   });
 
   function run(body: string) {
