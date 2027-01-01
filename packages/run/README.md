@@ -76,6 +76,16 @@ or (with explicit sub command)
 > npm exec marko-run preview
 ```
 
+**Your own server** - Pass the file that starts it to each command
+
+```sh
+> npm exec marko-run dev src/index.ts
+> npm exec marko-run build src/index.ts
+> npm exec marko-run preview src/index.ts
+```
+
+The CLI sets the `PORT` env variable to the port your server should listen on. See the [Node adapter](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) for how to serve your routes from it.
+
 ## File-based Routing
 
 <!-- ### Nested Routing
@@ -719,6 +729,10 @@ Creates a redirect response to the current request referer when it has the same 
 
 ### Embedding in Existing Server
 
+For a Node server such as Express, the [Node adapter's middleware](https://github.com/marko-js/run/blob/main/packages/adapters/node/README.md#middleware) does all of this for you.
+
+To call the router yourself in a Node server, add that adapter's `importRouterMiddleware()` first. In dev it loads the router and serves your app's browser files. In production it passes every request through.
+
 ### `Run.fetch`
 
 ```ts
@@ -735,10 +749,14 @@ This asynchronous function takes a [WHATWG `Request` object](https://fetch.spec.
 Express example:
 
 ```ts
+import path from "node:path";
 import express from "express";
 import * as Run from "@marko/run/router";
+import { importRouterMiddleware } from "@marko/run-adapter-node/middleware";
 
 express()
+  .use(express.static(path.join(import.meta.dirname, "public")))
+  .use(importRouterMiddleware())
   .use(async (req, res, next) => {
     const request = ...; // code to create a WHATWG Request from `req`
 
@@ -753,7 +771,7 @@ express()
       next();
     }
   })
-  .listen(3000);
+  .listen(process.env.PORT);
 ```
 
 ### Other APIs
@@ -787,15 +805,20 @@ This asynchronous function takes a route object returned by [Run.match](#Run.mat
 Express example:
 
 ```ts
+import path from "node:path";
 import express from "express";
 import * as Run from "@marko/run/router";
+import { importRouterMiddleware } from "@marko/run-adapter-node/middleware";
 
 express()
-  .use((req, res) => {
+  .use(express.static(path.join(import.meta.dirname, "public")))
+  .use(importRouterMiddleware())
+  .use((req, res, next) => {
     const matchedRoute = Run.match(req.method, req.path);
     if (matchedRoute) {
       req.match = matchedRoute;
     }
+    next();
   })
 
   // ...other middleware
@@ -819,7 +842,7 @@ express()
       next();
     }
   })
-  .listen(3000);
+  .listen(process.env.PORT);
 ```
 
 ## TypeScript

@@ -38,16 +38,26 @@ export default defineConfig({
 
 ## Middleware
 
-This package provides two different middlewares. Both middleware handle converting Connect-style requests to [WHATWG requests](https://fetch.spec.whatwg.org/#request-class) and similarly writing [WHATWG responses](https://fetch.spec.whatwg.org/#response-class) back to the Connect response.
+Use this package's middleware to serve your routes from a server of your own. Pass the file that starts it to the CLI:
+
+```sh
+marko-run dev src/index.ts
+marko-run build src/index.ts
+marko-run preview src/index.ts
+```
+
+The CLI sets the `PORT` env variable to the port your server should listen on. In dev the middleware also serves your app's browser files, and route edits apply without restarting your server.
 
 The build puts this server in `dist` and your app's browser files in `dist/public`, so serve that folder too.
+
+The middleware converts Connect-style requests to [WHATWG requests](https://fetch.spec.whatwg.org/#request-class) and writes [WHATWG responses](https://fetch.spec.whatwg.org/#response-class) back to the Connect response.
 
 ### Router Middleware
 
 This middleware fully handles requests that match a route.
 
 ```ts
-// my-app-server.ts
+// src/index.ts
 import path from "node:path";
 import express from "express";
 import { routerMiddleware } from "@marko/run-adapter-node/middleware";
@@ -55,18 +65,28 @@ import { routerMiddleware } from "@marko/run-adapter-node/middleware";
 express()
   .use(express.static(path.join(import.meta.dirname, "public")))
   .use(routerMiddleware()) // register the router middleware
-  .listen(8080);
+  .listen(process.env.PORT);
 ```
 
-### Match Middleware
+### Match and Invoke Middleware
 
-This middleware attaches the matched route onto the request object where it can be invoked later. Along with an invoke function, the object will contain the route's meta data. This is useful if you have other middleware that need to run between finding a match and invoking the route.
+The match middleware attaches the matched route and its metadata to the request, and the invoke middleware responds with it. This is useful if you have other middleware that need to run between the two.
 
 ```ts
-// my-app-server.ts
+// src/index.ts
 import path from "node:path";
 import express from "express";
-import { matchMiddleware } from "@marko/run-adapter-node/middleware";
+import {
+  invokeMiddleware,
+  type MatchedRoute,
+  matchMiddleware,
+} from "@marko/run-adapter-node/middleware";
+
+declare module "http" {
+  interface IncomingMessage {
+    route?: MatchedRoute;
+  }
+}
 
 express()
   .use(express.static(path.join(import.meta.dirname, "public")))
@@ -79,17 +99,33 @@ express()
     }
     next();
   })
-  .use((req, res, next) => {
-    if (req.route) {
-      // finally invoke the route handler
-      req.route.invoke(req, res, next);
-    } else {
-      next();
-    }
-  })
-  .listen(8080);
+  .use(invokeMiddleware()) // finally invoke the matched route
+  .listen(process.env.PORT);
 ```
 
-## Build and Dev
+### Import Router Middleware
 
-For now, check out the [examples](../../examples/) directory for more info.
+Add this before middleware that calls [`@marko/run/router`](https://github.com/marko-js/run/blob/main/README.md#embedding-in-existing-server) itself, for example to pass your routes more on `platform`. In dev it loads the router and serves your app's browser files. In production it passes every request through.
+
+```ts
+// src/index.ts
+import path from "node:path";
+import express from "express";
+import * as Run from "@marko/run/router";
+import {
+  createMiddleware,
+  importRouterMiddleware,
+} from "@marko/run-adapter-node/middleware";
+
+const startedAt = Date.now();
+
+express()
+  .use(express.static(path.join(import.meta.dirname, "public")))
+  .use(importRouterMiddleware())
+  .use(
+    createMiddleware((request, platform) =>
+      Run.fetch(request, { ...platform, startedAt }),
+    ),
+  )
+  .listen(process.env.PORT);
+```
