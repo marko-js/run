@@ -305,3 +305,9 @@ tsx's `require` hook loads the spec files as CJS, so `main.test.ts` › `cli` ge
 `packages/adapters/netlify/src/index.ts` › `startPreview` | 2026-12-22 | impact:low | effort:low
 
 `startPreview` runs `netlify dev`, which opens the site in a browser unless it gets `--no-open` or `BROWSER=none`. The adapter passes neither and its README doesn't mention it, while no other adapter's preview opens anything. `marko-run preview --no-open` doesn't help, because `parseNetlifyArgs` drops every flag that isn't in `devFlags`. Pass `--no-open` by default, or let the flag through. The skipped Netlify fixtures already ask for `--no-open`.
+
+## Set the dev websocket's port with `server.ws`; an app with a `server` config gets Vite's `server.hmr.port` deprecation on every start
+
+`packages/run/src/adapter/dev-server.ts` › `createViteDevServer` | 2026-12-31 | impact:low | effort:low
+
+Vite 8.4 deprecated the connection options of `server.hmr` in favor of `server.ws`. `createViteDevServer` sets `server.hmr.port` inline, and when `vite.config.ts` has a `server` section, merging the two prints "`server.hmr.protocol/host/port/path/clientPort/timeout/server` is deprecated. Use `server.ws.*` instead" on every start and in every fresh worker. The app never set the option, so it can do nothing about it. Move it to `server.ws.port`, and read both when checking whether the app named a port. The entry "Honor the app's `server.hmr` config in dev" is about the same lines, so fix them together. Re-verify: add `server: { allowedHosts: [] }` to an app's `vite.config.ts` and run `marko-run dev`.
