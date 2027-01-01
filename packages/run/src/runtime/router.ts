@@ -27,7 +27,7 @@ function getRuntime() {
   const runtime = globalThis.__marko_run__;
   if (!runtime) {
     throw new Error(
-      "This should have been replaced by the @marko/run plugin at build/dev time",
+      "The router isn't loaded yet. In dev, a Node server loads it with a middleware from `@marko/run-adapter-node/middleware`, such as `importRouterMiddleware()`. Elsewhere, the first `fetch` or `invoke` loads it.",
     );
   }
   return runtime;
